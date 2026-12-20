@@ -39,17 +39,20 @@ export function compileProjectPlan(spec,doc){
   const x0=existingRight+120,y0=0,cardW=470,gap=48,columns=Math.min(4,entries.length);
   const make=(n,w,x,y)=>{const v=createNode(professionalNode({...n,w},{theme:'auto'}));v.x=x;v.y=y;
     if(taken.has(v.id))throw Error('Plan item ID already exists: '+v.id);taken.add(v.id);nodes.push(v);return v;};
-  const head=make({id:headerId,role:'heading',title,body:description,eyebrow:'Project plan',workflow:{type:'plan',planId:headerId}},Math.max(560,columns*(cardW+gap)-gap),x0,y0);
+  // Pre-measure phase headings so column stride always exceeds the widest heading title.
+  const phaseProbes=entries.map(p=>createNode(professionalNode({id:p.id,role:'heading',title:p.title,body:p.description,eyebrow:'Phase '+(p.order+1),workflow:{type:'phase',planId:headerId,order:p.order},w:cardW},{theme:'auto'})));
+  const colW=Math.max(cardW,...phaseProbes.map(p=>p.w));
+  const totalRowW=Math.max(560,columns*(colW+gap)-gap);
+  const head=make({id:headerId,role:'heading',title,body:description,eyebrow:'Project plan',workflow:{type:'plan',planId:headerId}},totalRowW,x0,y0);
   let rowY=head.y+head.h+64;
   for(let i=0;i<entries.length;i+=columns){
     let bottom=rowY;
     for(let j=0;j<columns&&i+j<entries.length;j++){
-      const p=entries[i+j],x=x0+j*(cardW+gap);
-      const phase=make({id:p.id,role:'heading',title:p.title,body:p.description,eyebrow:'Phase '+(p.order+1),workflow:{type:'phase',planId:headerId,order:p.order}},cardW,x,rowY);
-      // Heading cards have a 440px minimum; use a wider column when needed.
+      const p=entries[i+j],x=x0+j*(colW+gap);
+      const phase=make({id:p.id,role:'heading',title:p.title,body:p.description,eyebrow:'Phase '+(p.order+1),workflow:{type:'phase',planId:headerId,order:p.order}},colW,x,rowY);
       let y=phase.y+phase.h+24;
       for(const t of p.tasks){
-        const node=make({id:t.id,role:'service',title:t.title,body:[t.description,t.acceptance?'Acceptance: '+t.acceptance:''].filter(Boolean).join('\n'),eyebrow:'To do',workflow:{type:'task',planId:headerId,phaseId:p.id,order:t.order,status:'todo',version:0,assignee:t.assignee,acceptance:t.acceptance,dependencies:t.dependsOn.map(d=>allTasks.get(d).id),evidence:'',updatedBy:'',updatedAt:0}},cardW,x,y);
+        const node=make({id:t.id,role:'service',title:t.title,body:[t.description,t.acceptance?'Acceptance: '+t.acceptance:''].filter(Boolean).join('\n'),eyebrow:'To do',workflow:{type:'task',planId:headerId,phaseId:p.id,order:t.order,status:'todo',version:0,assignee:t.assignee,acceptance:t.acceptance,dependencies:t.dependsOn.map(d=>allTasks.get(d).id),evidence:'',updatedBy:'',updatedAt:0}},colW,x,y);
         y+=node.h+22;
       }
       bottom=Math.max(bottom,y);

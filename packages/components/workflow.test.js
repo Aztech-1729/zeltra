@@ -5,6 +5,7 @@ import {compileProjectPlan,projectPlans,updateTaskStatus,projectPlanMarkdown} fr
 import {proposeAddNode,resolveAllDiffs,buildStateAtStep} from '../engine/diff.js';
 import {mergeBoards} from '../engine/merge.js';
 import {exportToSVG} from '../engine/exporter.js';
+import {inspectDiagram} from './layout.js';
 const spec={planId:'release',title:'Release project',description:'Deliver a tested release.',phases:[{id:'build',title:'Build',tasks:[{id:'api',title:'Implement API',acceptance:'Tests pass'},{id:'ui',title:'Implement UI',dependsOn:['api']}]},{id:'ship',title:'Ship',tasks:[{id:'test',title:'Verify end to end',dependsOn:['ui']}]}]};
 function fixture(accept=true){const d=createDocument({boardId:'plan-board'}),p=compileProjectPlan(spec,d);for(const n of p.nodes)proposeAddNode(d,n,{diffGroupId:p.planId});if(accept)resolveAllDiffs(d,'accept');return d;}
 const api='plan:release:task:api',ui='plan:release:task:ui';
@@ -35,4 +36,16 @@ test('invalid IDs, cyclic dependencies and overlapping concurrent status writes 
 test('exported markdown checklist records completed tasks and evidence safely',()=>{
  const d=fixture();updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0,evidence:'<script>checked</script>'});
  const md=projectPlanMarkdown(projectPlans(d,'release'));assert.match(md,/- \[x\] \*\*Implement API\*\*/);assert.match(md,/- \[ \] \*\*Implement UI\*\*/);assert.ok(md.includes('&lt;script&gt;checked&lt;/script&gt;'));assert.ok(!md.includes('<script>'));
+});
+
+test('long phase titles never overlap adjacent phase columns',()=>{
+ const longSpec={planId:'wide',title:'Wide Plan',phases:[
+  {id:'p1',title:'Core Platform & Security Architecture',tasks:[{id:'t1',title:'Task One'}]},
+  {id:'p2',title:'Verification & End-to-End Quality',tasks:[{id:'t2',title:'Task Two'}]},
+  {id:'p3',title:'Distribution & Community Launch',tasks:[{id:'t3',title:'Task Three'}]},
+ ]};
+ const p=compileProjectPlan(longSpec,createDocument({boardId:'wide-board'}));
+ const report=inspectDiagram(p.nodes,[]);
+ const overlaps=report.issues.filter(i=>i.type==='overlap');
+ assert.equal(overlaps.length,0,'Expected zero phase overlaps, got: '+JSON.stringify(overlaps));
 });

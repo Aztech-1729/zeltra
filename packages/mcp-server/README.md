@@ -83,33 +83,40 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 
 ---
 
-## Available MCP Tools (15 Tools)
+## Available MCP Tools (22 Tools)
 
 | Tool | Description |
 | :--- | :--- |
 | `get_board` | Read the full `.zeltra.json` document (`nodes`, `edges`, `agents`, `spatialPrompts`, `history`) |
 | `get_circled_context` | Return pending **Circle-to-Edit** spatial prompts and enclosed target nodes |
-| `propose_diagram_diff` | Propose adding, editing, or deleting nodes & edges as **green / amber / red** visual diffs with `reason` |
+| `propose_diagram_diff` | Propose adding, editing, or deleting nodes & edges (including `editEdges`/`deleteEdgeIds`) as visual diffs with `reason` |
 | `move_agent_cursor` | Broadcast live named AI cursor positions (`Planner`, `Architect`, `Reviewer`) over WebSocket |
 | `resolve_diff` | Human review required; decisions are made in the browser UI. |
-| `export_board` | Export the board as `.zeltra.json` or crisp vector **SVG** |
-| `search_components` | Search installed components by name, category, or pack. |
-| `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
-| `get_component` | Read a portable component snapshot, style, ports and provenance. |
-| `list_component_packs` | Discover included compressed collections and custom packs. |
-| `propose_diagram` | Propose a complete graph or starter template for human review. |
-| `auto_layout` | Preview or propose layered layout changes. |
-| `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
-| `suggest_components` | Suggest matching installed components without guessing unknown brands. |
-| `search_templates` | Find editable starter diagrams. |
+| `export_board` | Export the board as `.zeltra.json` or crisp vector **SVG** (`theme`, `showDiff`) |
+| `search_components` | Search 590,479 native compressed components by name, category, or pack |
+| `resolve_components` | Resolve names/aliases to stable component IDs |
+| `get_component` | Read a portable component snapshot, style, ports and provenance |
+| `list_component_packs` | Discover included compressed collections and custom packs |
+| `propose_diagram` | Propose a complete editorial/branded graph or starter template for human review |
+| `propose_typed_diagram` | Propose editable `sequence`, `erd`, `uml`, `bpmn`, or `c4` diagrams |
+| `refine_diagram` | Preview or propose quality/layout refinements |
+| `auto_layout` | Preview or propose layered layout & `polish:true` changes |
+| `validate_diagram` | Inspect overlaps, overflow, invalid geometry, unsafe vectors and dangling edges |
+| `suggest_components` | Suggest matching components or contextual additions for a `nodeId` |
+| `search_templates` | Find editable starter diagrams |
+| `propose_project_plan` | Propose an editable multi-phase project plan directly on the canvas |
+| `get_project_plan` | Read plan progress, per-task versions, evidence and dependencies |
+| `export_project_plan` | Export a plan as Markdown checklist or JSON |
+| `update_task_status` | Update accepted task status (`todo`/`in_progress`/`blocked`/`done`) with evidence |
+| `show_workspace` | Return live canvas URL & focus or launch a floating Chromium/Chrome/Edge app window (`openBrowser:true`) |
 
 ---
 
 ## Features Included in the Standalone Bundle
 - Full **`.zeltra.json` v1.0** schema & validator (`vendor/schema`)
-- From-scratch **Canvas 2D engine** with rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
-- Full-screen **Zeltra Web UI v0.2** with dark/light modes, **right-click context menu**, **copy/cut/paste**, **images**, **15 tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
-- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v3)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
+- From-scratch **Canvas 2D engine** with editorial presentation cards, typed diagrams, rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
+- Full-screen **Zeltra Studio v0.4.0** (100% canvas-only, floating Chromium app window) with dark/light modes, **right-click context menu**, **copy/cut/paste**, **images**, **15 tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
+- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v5)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
 
 ---
 
@@ -127,7 +134,7 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 
 ## Connector review and local suggestions
 
-`propose_diagram_diff` now supports `editEdges` and `deleteEdgeIds` (rewiring remains delete + add). `suggest_components` can accept a board `nodeId` to return local contextual suggestions. Pack downloads are user-authorized in the browser or local CLI, never exposed as agent tools. Stop older v3 owners before running bridge v4.
+`propose_diagram_diff` now supports `editEdges` and `deleteEdgeIds` (rewiring remains delete + add). `suggest_components` can accept a board `nodeId` to return local contextual suggestions. Pack downloads are user-authorized in the browser or local CLI, never exposed as agent tools. Stop older bridge owners before running bridge v5.
 
 ## Professional diagram compiler
 Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.

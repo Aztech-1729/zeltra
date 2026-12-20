@@ -148,7 +148,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
 
     const box=textBox(n),rawAlign=st.textAlign,align=n.kind==='frame'?'left':rawAlign||(n.kind==='text'?'left':'center');
     const anchor=align==='left'?'start':align==='right'?'end':'middle',tx=align==='left'?box.x:align==='right'?box.x+box.w:box.x+box.w/2;
-    const labelInk=fill!=='none'&&n.kind!=='frame'&&n.kind!=='text'?contrastInk(st.fill,isDark):ink;
+    const labelInk=fill!=='none'&&n.kind!=='text'?contrastInk(st.fill,isDark):ink;
     let labels='';
     if(n.kind!=='freehand'&&n.kind!=='image'&&n.label){
       const fitted=fitText(n.kind==='frame'?String(n.label).toUpperCase():n.label,{width:box.w,height:box.h,size:st.fontSize||18,weight:st.fontStyle==='hand'?600:500,lineHeight:1.18});

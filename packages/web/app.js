@@ -346,7 +346,7 @@ function fitBoard(targetNodes = null) {
   const botPad = 90;
   const availW = Math.max(200, innerWidth - leftPad - rightPad);
   const availH = Math.max(200, innerHeight - topPad - botPad);
-  const zoom = Math.max(0.25, Math.min(1.25, Math.min(availW / b.w, availH / b.h)));
+  const zoom = Math.max(0.15, Math.min(1.25, Math.min(availW / b.w, availH / b.h)));
   const shiftX = (leftPad - rightPad) / 2;
   state.camera = { x: b.x + b.w / 2 - shiftX / zoom, y: b.y + b.h / 2 - ((topPad - botPad) / 2) / zoom, zoom };
   document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
@@ -1979,6 +1979,18 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (e.code === 'Space') { state.spacePressed = false; viewport.dataset.tool = state.tool; } });
 
 // Authoritative Bridge Sync (PR #1 + PR #2 strict compare-and-swap + conservative 3-way merge)
+function focusPlan(planId = null) {
+  const activeNodes = state.doc.nodes.filter((n) => n.diff?.state !== 'deleted' && n.workflow?.type);
+  if (!activeNodes.length) { toast('No project plan on canvas yet — ask an AI agent to propose one'); return false; }
+  const normalized = planId ? (planId.startsWith('plan:') ? planId : 'plan:' + planId) : null;
+  const scoped = normalized ? activeNodes.filter((n) => n.workflow.planId === normalized) : activeNodes;
+  const target = scoped.length ? scoped : activeNodes;
+  fitBoard(target);
+  const planCount = new Set(target.map((n) => n.workflow.planId)).size;
+  toast(planCount === 1 ? 'Focused project plan on canvas' : `Focused ${planCount} project plans on canvas`);
+  return true;
+}
+
 function applyShared(msg) {
   const check = validateDocument(msg.doc);
   if (!check.ok) throw Error('Invalid shared board');
@@ -2025,8 +2037,8 @@ function receiveShared(msg) {
   applyShared(msg);
   if (initial) {
     const targetPlanId = new URLSearchParams(location.search).get('planId');
-    const planNodes = targetPlanId ? state.doc.nodes.filter((n) => n.workflow?.planId === targetPlanId) : [];
-    fitBoard(planNodes.length ? planNodes : null);
+    if (targetPlanId) focusPlan(targetPlanId);
+    else fitBoard();
   }
   if (!initial && autoAcceptAI && !choreographyActive) {
     const stats = countDiffStats(state.doc);
@@ -2066,6 +2078,9 @@ async function connectMCP() {
         } else if (msg.type === 'error') {
           if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
           sync.pending = null; sync.dirty = true; persistLocal(); setSyncStatus('Sync error', true); toast(msg.error || 'Shared board rejected this draft');
+        } else if (msg.type === 'focus_plan') {
+          focusPlan(msg.planId || null);
+          try { window.focus(); } catch {}
         } else if (msg.type === 'cursor_move') {
           const ag = state.doc.agents.find((a) => a.id === msg.agentId);
           if (ag && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
@@ -2176,9 +2191,9 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 
 // Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.3.0',
+  version: '0.4.0',
   getBoard: () => structuredClone(state.doc),
-  setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
+  setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.selectedIds.clear(); state.selectedEdgeId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, materializeNode(node), opts); save(); updateUI(); requestRender(); return n.id; },
   proposeDiagram: (spec,opts) => { const graph=compileDiagram(spec,{existing:state.doc});const ids=graph.nodes.map(n=>proposeAddNode(state.doc,n,opts).id);graph.edges.forEach(e=>proposeAddEdge(state.doc,e,opts));save();updateUI();requestRender();return ids; },
   proposeAddEdge: (edge, opts) => { const e = proposeAddEdge(state.doc, edge, opts); save(); updateUI(); requestRender(); return e.id; },
@@ -2305,10 +2320,7 @@ studio=mountStudio({
   onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
   showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
 document.getElementById('studio-workspace')?.addEventListener('click', () => {
-  const planNodes = state.doc.nodes.filter((n) => n.workflow?.type);
-  if (!planNodes.length) { toast('No project plan on canvas yet — ask an AI agent to propose one'); return; }
-  fitBoard(planNodes);
-  toast('Focused project plan on canvas');
+  focusPlan(null);
 });
 document.getElementById('menu-polish').addEventListener('click',()=>{hideMenu();polishStudioDiagram();});
 document.getElementById('component-polish').addEventListener('click',polishStudioDiagram);

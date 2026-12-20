@@ -95,7 +95,7 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.3.0',workspaceView,launchWorkspace,humanTaskUpdate}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.4.0',workspaceView,launchWorkspace,humanTaskUpdate}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
   let store,session,lastLaunch=0;
   const rootReal=fs.realpathSync(root);
@@ -107,14 +107,25 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   }
   const authorized=req=>same(req.headers.authorization,'Bearer '+token);
   const json=(res,status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
+  function sendFrame(socket,frame,byteLen){
+    if(socket.destroyed)return;
+    if(socket.writableLength>MAX_BYTES*2||byteLen>MAX_BYTES){socket.destroy();return;}
+    socket.write(frame);
+  }
   function send(socket,obj){
     if(socket.destroyed)return;
-    const payload=JSON.stringify(obj);
-    if(socket.writableLength>MAX_BYTES*2||Buffer.byteLength(payload)>MAX_BYTES){socket.destroy();return;}
+    const payload=JSON.stringify(obj),len=Buffer.byteLength(payload);
+    if(socket.writableLength>MAX_BYTES*2||len>MAX_BYTES){socket.destroy();return;}
     socket.write(encodeFrame(payload));
   }
   const snapshot=(extra={})=>({type:'doc_update',...store.get(),...extra});
-  function broadcast(obj){for(const s of clients)send(s,obj);}
+  function broadcast(obj){
+    if(!clients.size)return;
+    const payload=JSON.stringify(obj),len=Buffer.byteLength(payload);
+    if(len>MAX_BYTES)return;
+    const frame=encodeFrame(payload);
+    for(const s of clients)sendFrame(s,frame,len);
+  }
   function call(name,args={}){
     if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
     if(name==='resolve_diff')throw fail('Human review required in Zeltra UI',403);
@@ -123,7 +134,17 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     if(name==='show_workspace'){
       if(!workspaceView)throw fail('Workspace unavailable');
       const result=workspaceView(current,args,session.port);
-      if(args.openBrowser===true){if(Date.now()-lastLaunch<2000)result.launch={requested:false,message:'A browser launch was requested recently; use the URL.'};else{lastLaunch=Date.now();result.launch=launchWorkspace?.(session.port,result.localUrl)||{requested:false};}}
+      if(args.openBrowser===true){
+        if(clients.size>0&&args.forceNewWindow!==true){
+          broadcast({type:'focus_plan',planId:result.plan?.id??null,view:result.view});
+          result.launch={requested:false,reused:true,clients:clients.size,message:'Reused open Zeltra canvas window and focused workspace.'};
+        }else if(Date.now()-lastLaunch<2000){
+          result.launch={requested:false,message:'A browser launch was requested recently; use the URL.'};
+        }else{
+          lastLaunch=Date.now();
+          result.launch=launchWorkspace?.(session.port,result.localUrl)||{requested:false};
+        }
+      }
       return JSON.stringify(result);
     }
     const doc=structuredClone(current.doc);
@@ -138,7 +159,9 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   async function readBody(req){
     const parts=[];let n=0;
     for await(const chunk of req){n+=chunk.length;if(n>MAX_BYTES)throw fail('Request too large',413);parts.push(chunk);}
-    return safeJson(Buffer.concat(parts).toString('utf8'));
+    const parsed=safeJson(Buffer.concat(parts).toString('utf8'));
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw fail('JSON object required');
+    return parsed;
   }
   const server=http.createServer(async(req,res)=>{
     try{
@@ -220,14 +243,17 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   server.requestTimeout=15000;
   server.on('upgrade',(req,socket,head)=>{
     try{
+      if(!session||!allowed(req)){
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;
+      }
       const url=new URL(req.url,'http://'+req.headers.host);
       const key=req.headers['sec-websocket-key'];
-      if(!session||!allowed(req)||req.method!=='GET'||url.pathname!=='/ws'||!same(url.searchParams.get('token'),browserToken)||req.headers.origin!=='http://'+req.headers.host||req.headers['sec-websocket-version']!=='13'||req.headers.upgrade?.toLowerCase()!=='websocket'||!String(req.headers.connection).toLowerCase().split(',').map(s=>s.trim()).includes('upgrade')||typeof key!=='string'||Buffer.from(key,'base64').length!==16||clients.size>=64){
+      if(req.method!=='GET'||url.pathname!=='/ws'||!same(url.searchParams.get('token'),browserToken)||req.headers.origin!=='http://'+req.headers.host||req.headers['sec-websocket-version']!=='13'||req.headers.upgrade?.toLowerCase()!=='websocket'||!String(req.headers.connection).toLowerCase().split(',').map(s=>s.trim()).includes('upgrade')||typeof key!=='string'||Buffer.from(key,'base64').length!==16||clients.size>=64){
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;
       }
       const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
       socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
-      clients.add(socket);socket.setNoDelay(true);send(socket,snapshot());
+      clients.add(socket);socket.setNoDelay(true);socket.setKeepAlive(true,30000);send(socket,snapshot());
       const decoder=createFrameDecoder(raw=>{
         let msg;
         try{
@@ -240,10 +266,11 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
           }else throw fail('Unsupported bridge message');
         }catch(err){send(socket,{type:err.status===409?'conflict':'error',error:err.message,requestId:msg?.requestId,...(err.status===409?store.get():{})});}
       },(op,data)=>{
+        if(socket.destroyed)return;
         if(op===9)socket.write(encodeFrame(data,10));
-        if(op===8)socket.end(encodeFrame(data,8));
+        if(op===8){clients.delete(socket);socket.end(encodeFrame(Buffer.alloc(0),8));}
       });
-      const feed=chunk=>{try{decoder(chunk);}catch{socket.end(encodeFrame(Buffer.from([3,234]),8));}};
+      const feed=chunk=>{try{decoder(chunk);}catch{clients.delete(socket);if(!socket.destroyed)socket.end(encodeFrame(Buffer.from([3,234]),8));socket.destroy();}};
       socket.on('data',feed);socket.on('close',()=>clients.delete(socket));socket.on('error',()=>{clients.delete(socket);socket.destroy();});
       if(head.length)feed(head);
     }catch{socket.destroy();}
@@ -252,10 +279,10 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     async start(){
       await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
       try{
-        session={service:MAGIC,port:server.address().port,token,ownerPid:process.pid,version};
         store=createStore(stateFile||defaultFile(port),makeDocument,validate);
+        session={service:MAGIC,port:server.address().port,token,ownerPid:process.pid,version};
         return session;
-      }catch(err){server.close();throw err;}
+      }catch(err){server.closeAllConnections?.();server.close();throw err;}
     },
     call,
     close(){packJobs?.close();for(const s of clients)s.destroy();server.closeAllConnections();server.close();}
