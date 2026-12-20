@@ -6,3 +6,7 @@ dist/
 .env.*
 coverage/
 *.tsbuildinfo
+
+# Generated from the exact installed data packages
+packages/components/native-index.json
+packages/components/native-index.json.tmp-*

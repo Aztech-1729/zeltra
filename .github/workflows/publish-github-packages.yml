@@ -23,6 +23,9 @@ jobs:
           registry-url: 'https://npm.pkg.github.com'
           scope: '@aztech-1729'
 
+      - name: Install pinned artwork before packing
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false --registry=https://registry.npmjs.org
+
       - name: Publish @aztech-1729/zeltra-mcp to GitHub Packages
         run: |
           node -e '

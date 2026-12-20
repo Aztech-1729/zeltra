@@ -18,11 +18,13 @@
     "demo": "node scripts/live-agent-demo.js",
     "bench": "node scripts/bench.js",
     "pack:mcp": "npm pack --workspace=packages/mcp-server --dry-run",
-    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js packages/engine/interop.test.js packages/components/test.js packages/engine/connector.test.js packages/engine/router.test.js packages/mcp-server/pack-jobs.test.js packages/components/suggestions.test.js packages/components/professional.test.js",
+    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js packages/engine/interop.test.js packages/components/test.js packages/engine/connector.test.js packages/engine/router.test.js packages/mcp-server/pack-jobs.test.js packages/components/suggestions.test.js packages/components/professional.test.js packages/components/native-assets.test.js",
     "test:packed": "node scripts/test-packed.js",
     "assets": "node packages/mcp-server/bin/zeltra-mcp.js --assets",
     "test:assets-online": "node scripts/test-assets-online.js",
-    "test:public-npm": "node scripts/test-public-npm.js"
+    "test:public-npm": "node scripts/test-public-npm.js",
+    "assets:index": "node scripts/build-native-index.js",
+    "postinstall": "npm run assets:index"
   },
   "engines": {
     "node": ">=20.0.0"

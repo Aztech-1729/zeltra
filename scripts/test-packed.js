@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
 const npm=process.env.npm_execpath;
 if(!npm)throw Error('Run through npm run test:packed');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-pack-'));
@@ -14,13 +15,24 @@ try{
   execFileSync(process.execPath,[npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund',path.join(dir,tar)],{cwd:dir,stdio:'inherit'});
   const root=path.join(dir,'node_modules','zeltra-mcp'),version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
   assert.equal(execFileSync(process.execPath,[path.join(root,'bin','zeltra-mcp.js'),'--version'],{encoding:'utf8'}).trim(),version);
-  const requests=[{id:1,method:'initialize',params:{}},{id:2,method:'tools/call',params:{name:'get_board',arguments:{}}},{id:3,method:'tools/call',params:{name:'resolve_diff',arguments:{all:true,decision:'accept'}}},{id:4,method:'tools/call',params:{name:'get_component',arguments:{id:'core:mongodb'}}},{id:5,method:'tools/list',params:{}}];
-  const p=spawnSync(process.execPath,[path.join(root,'bin','zeltra-mcp.js')],{input:requests.map(r=>JSON.stringify({jsonrpc:'2.0',...r})).join('\n')+'\n',encoding:'utf8',timeout:30000,env:{...process.env,ZELTRA_PORT:'0',ZELTRA_STATE_FILE:':memory:'}});
+  const requests=[{id:1,method:'initialize',params:{}},{id:2,method:'tools/call',params:{name:'get_board',arguments:{}}},{id:3,method:'tools/call',params:{name:'resolve_diff',arguments:{all:true,decision:'accept'}}},{id:4,method:'tools/call',params:{name:'get_component',arguments:{id:'core:mongodb'}}},{id:5,method:'tools/list',params:{}},{id:6,method:'tools/call',params:{name:'list_component_packs',arguments:{}}},{id:7,method:'tools/call',params:{name:'get_component',arguments:{id:'lucide:database'}}},{id:8,method:'tools/call',params:{name:'search_components',arguments:{query:'database',pack:'lucide'}}}];
+  const p=spawnSync(process.execPath,[path.join(root,'bin','zeltra-mcp.js')],{input:requests.map(r=>JSON.stringify({jsonrpc:'2.0',...r})).join('\n')+'\n',encoding:'utf8',timeout:120000,maxBuffer:16*1024*1024,env:{...process.env,ZELTRA_TEST_MINIMAL_ASSETS:'0',ZELTRA_ASSET_DIR:path.join(dir,'empty-assets'),ZELTRA_PORT:'0',ZELTRA_STATE_FILE:':memory:'}});
   assert.equal(p.status,0,p.stderr);const out=p.stdout.trim().split('\n').map(JSON.parse);
   assert.equal(out.find(x=>x.id===1).result.serverInfo.version,version);
   assert.ok(JSON.parse(out.find(x=>x.id===2).result.content[0].text).nodes.length);
   assert.equal(out.find(x=>x.id===3).result.isError,true);
   assert.equal(JSON.parse(out.find(x=>x.id===4).result.content[0].text).component.id,'core:mongodb');
   assert.equal(out.find(x=>x.id===5).result.tools.length,15);
-  console.log('Installed standalone tarball successfully initialized, read a board, and denied agent review.');
+  const native=JSON.parse(out.find(x=>x.id===6).result.content[0].text);
+  assert.equal(native.native,true);assert.equal(native.nativeCollections,296);
+  assert.ok(native.nativeTotal>100000,JSON.stringify({total:native.nativeTotal,skipped:native.nativeSkipped}));
+  assert.ok(native.available.filter(p=>p.eligible).every(p=>p.bundled));
+  assert.equal(JSON.parse(out.find(x=>x.id===7).result.content[0].text).component.id,'lucide:database');
+  assert.ok(JSON.parse(out.find(x=>x.id===8).result.content[0].text).items.some(i=>i.id==='lucide:database'));
+  assert.ok(!native.installed.some(p=>p.id==='ps'));
+  assert.ok(!fs.existsSync(path.join(dir,'empty-assets')),'no separate local pack installation should occur');
+  console.log('Installed standalone tarball initialized with '+native.nativeTotal+' safe native assets, '+native.nativeCollections+' collections and '+native.nativeSkipped+' unsupported assets, with no separate download.');
+  const {createNativeCatalog}=await import(pathToFileURL(path.join(root,'vendor','components','native-assets.js')).href);
+  const catalog=createNativeCatalog();for(const p of catalog.packs()){const first=catalog.candidates({pack:p.id}).next().value;if(first)assert.ok(catalog.get(first.id),first.id);}
+
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

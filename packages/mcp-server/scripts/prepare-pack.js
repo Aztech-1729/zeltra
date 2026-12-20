@@ -16,8 +16,11 @@ for (const dir of ['schema', 'engine', 'components', 'web']) {
   const dst = path.join(vendorRoot, dir);
   fs.cpSync(src, dst, {
     recursive: true,
-    filter: (p) => !/(?:^|[\\/])(?:test|.*\.test)\.js$/.test(p) && !p.includes('node_modules'),
+    filter: (p) => !/(?:^|[\\/])(?:test|.*\.test)\.js$/.test(p) && !p.includes('node_modules') && !p.endsWith('native-index.json'),
   });
 }
 
-console.log('Prepared standalone vendor bundle for zeltra-mcp.');
+const {writeNativeIndex}=await import('../../components/native-assets.js');
+const index=writeNativeIndex(path.join(vendorRoot,'components','native-index.json'),undefined,{log:line=>console.log(line)});
+console.log('Prepared vendor bundle with '+index.total+' validated native assets across '+Object.keys(index.collections).length+' collections; '+index.skipped+' unsupported.');
+

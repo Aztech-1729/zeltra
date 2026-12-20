@@ -29,17 +29,27 @@ jobs:
 
       - name: Run schema & engine unit tests
         run: npm test
+        env:
+          ZELTRA_TEST_MINIMAL_ASSETS: '1'
 
       - name: Real upstream pack install and offline registry smoke
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:assets-online
+        env:
+          ZELTRA_TEST_MINIMAL_ASSETS: '1'
 
       - name: Verify public npm release baseline
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77
 
-      - name: Verify installed standalone npm package
+      - name: Install pinned native artwork (data only)
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Verify installed standalone npm package and complete native catalog
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:packed
+        env:
+          ZELTRA_TEST_MINIMAL_ASSETS: '0'
       - name: Verify MCP server stdio JSON-RPC handshake
         shell: bash
         run: |
@@ -63,6 +73,7 @@ jobs:
           '
         env:
           ZELTRA_PORT: "0"
+          ZELTRA_TEST_MINIMAL_ASSETS: "1"
 
   browser:
     # Pin a supported distro for the pinned Playwright version.
@@ -74,6 +85,8 @@ jobs:
           node-version: 22
       - name: Install browser test tooling (development only)
         run: npm install --no-save --package-lock=false --ignore-scripts @playwright/test@1.57.0
+      - name: Generate offline native catalog
+        run: npm run assets:index
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser synchronization and recovery
