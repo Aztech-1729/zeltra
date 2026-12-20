@@ -131,15 +131,14 @@ html, body {
 
 .logo-crop {
   width: 30px; height: 30px;
-  border-radius: 8px;
+  border-radius: 7px;
   overflow: hidden;
   display: block;
   flex-shrink: 0;
 }
 .logo-crop img {
   width: 100%; height: 100%;
-  object-fit: cover;
-  transform: scale(2.12);
+  object-fit: contain;
   display: block;
 }
 

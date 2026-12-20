@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packages/web/assets/logo.jpg" alt="Zeltra Logo" width="88" />
+  <img src="packages/web/assets/logo.png" alt="Zeltra Logo" width="112" />
 </p>
 
 <h1 align="center">Zeltra</h1>
