@@ -11,7 +11,7 @@ export function createPackJobs({cli,targets=[],env=process.env,launch=spawn}={})
   const snapshot=()=>structuredClone(state);
   function start(target){
     if(child)throw Object.assign(Error('An asset job is already running'),{status:409});
-    if(typeof target!=='string'||target!=='all'&&(!targets.includes(target)))throw Error('Unknown or restricted asset pack');
+    if(typeof target!=='string'||target==='all'&&!targets.length||target!=='all'&&(!targets.includes(target)))throw Error('Unknown or restricted asset pack');
     state={status:'running',target,completed:0,total:target==='all'?targets.length:1,logs:[]};
     const p=launch(process.execPath,[cli,'--assets','install',target],{env,stdio:['ignore','pipe','pipe'],windowsHide:true});child=p;
     let out='',err='';

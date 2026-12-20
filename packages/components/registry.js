@@ -4,18 +4,18 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import {CORE,componentSummary,searchEntries,exactComponent,resolveEntry} from './catalog.js';
+import {createNativeCatalog,ELIGIBLE_LICENSES} from './native-assets.js';
+import {CORE,componentSummary,searchEntries,exactComponent,resolveEntry,normalizeQuery,rankComponent} from './catalog.js';
 import {COLLECTIONS,ICONIFY_REVISION} from './collections.js';
 import {LOBE_SYMBOLS} from './lobe.js';
 import {validateComponent} from '../schema/vector.js';
 export const PACK_ROOT=()=>path.resolve(process.env.ZELTRA_ASSET_DIR||path.join(os.homedir(),'.zeltra','components'));
 export const SAFE_PACK=/^[a-z0-9][a-z0-9-]{0,63}$/;
-const licenses=new Set(['MIT','ISC','Apache-2.0','CC0-1.0','BSD-3-Clause','Unlicense','CC-BY-4.0','CC-BY-3.0','CC-BY-SA-4.0','CC-BY-SA-3.0','OFL-1.1','MPL-2.0','GPL-2.0-only','GPL-2.0-or-later','GPL-3.0','GPL-3.0-or-later']);
-export const eligible=c=>licenses.has(c?.license?.spdx);
+export const eligible=c=>ELIGIBLE_LICENSES.has(c?.license?.spdx);
 export const PACKS={...COLLECTIONS,lobe:{name:'Lobe AI Icons',total:LOBE_SYMBOLS.length,category:'AI & LLM',author:'LobeHub',authorUrl:'https://github.com/lobehub/lobe-icons',license:{spdx:'MIT',url:'https://github.com/lobehub/lobe-icons/blob/master/LICENSE'}}};
 const readJSON=(file,max)=>{const stat=fs.lstatSync(file);if(!stat.isFile()||stat.size>max)throw Error('Invalid pack file size');return JSON.parse(fs.readFileSync(file,'utf8'));};
 const safeIndex=c=>c&&typeof c.id==='string'&&typeof c.name==='string'&&typeof c.category==='string'&&typeof c.source==='string'&&typeof c.license==='string'&&(!c.aliases||Array.isArray(c.aliases)&&c.aliases.length<=80&&c.aliases.every(x=>typeof x==='string'&&x.length<=160));
-export function createRegistry(root=PACK_ROOT()){
+export function createRegistry(root=PACK_ROOT(),{native=createNativeCatalog()}={}){
   let signature='',metadata=[],installed=[],bodies=new Map(),combined=CORE,bodyFiles=new Map();
   function refresh(){
     let files=[];try{files=fs.readdirSync(root).filter(x=>x.endsWith('.index.json')&&SAFE_PACK.test(x.slice(0,-11))).sort();}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -41,11 +41,37 @@ export function createRegistry(root=PACK_ROOT()){
       const icon=Object.hasOwn(pack,c.id)?pack[c.id]:null;const result={...c,icon};return validateComponent(result)?result:null;
     }catch{return null;}
   }
+  const overrides=()=>new Set(installed.map(x=>x.id));
+  function exact(query,category=''){
+    const own=exactComponent(all(),query,category);
+    if(own)return own.entry?{...own,entry:full(own.entry)}:own;
+    if(!native)return null;
+    const found=native.exact(query,{category,exclude:overrides()});
+    if(found.length===1)return {entry:found[0],match:'exact',confidence:1};
+    if(found.length>1)return {entry:null,match:'ambiguous',confidence:0,candidates:found.map(componentSummary)};
+    return null;
+  }
+  function search(opts={}){
+    if(!native){const r=searchEntries(all(),opts);return {...r,items:opts.includeIcons?r.items.map(full).filter(Boolean):r.items.map(componentSummary)};}
+    const list=all(),q=normalizeQuery(opts.query).slice(0,160),limit=Math.max(1,Math.min(100,Math.trunc(Number(opts.limit)||48))),offset=Math.max(0,Math.min(1000000,Math.trunc(Number(opts.offset)||0)));
+    const matches=[],page=[];let total=0;
+    const add=ref=>{if(q)matches.push(ref);else if(total>=offset&&page.length<limit)page.push(ref);total++;};
+    for(const c of list){if(opts.category&&opts.category!=='All'&&c.category!==opts.category||opts.pack&&opts.pack!=='all'&&c.pack!==opts.pack)continue;const score=rankComponent(c,q);if(score)add({id:c.id,key:c.name,score:score+(c.pack==='core'?5:0),entry:c});}
+    if(opts.pack!=='core')for(const ref of native.candidates({...opts,exclude:overrides()}))add(ref);
+    const selected=q?matches.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key)||a.id.localeCompare(b.id)).slice(offset,offset+limit):page;
+    const items=selected.map(r=>r.entry?(opts.includeIcons?full(r.entry):componentSummary(r.entry)):(opts.includeIcons?native.get(r.id):native.summary(r))).filter(Boolean);
+    return {total,offset,limit,items};
+  }
   return {
-    search(opts={}){const r=searchEntries(all(),opts);return {...r,items:opts.includeIcons?r.items.map(full).filter(Boolean):r.items.map(componentSummary)};},
-    get(id){return full(all().find(c=>c.id===id));},
-    resolve(query,category=''){const r=resolveEntry(all(),query,category);return r?.entry?{...r,entry:full(r.entry)}:r;},
-    exact(query,category=''){const r=exactComponent(all(),query,category);return r?.entry?{...r,entry:full(r.entry)}:r;},
-    packs(){refresh();const active=new Map(installed.map(p=>[p.id,p]));return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:installed.map(x=>({...x})),available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),installed:active.has(id),installedCount:active.get(id)?.total??0})),total:CORE.length+metadata.length};}
+    search,
+    get(id){const c=all().find(c=>c.id===id);if(c)return full(c);const p=String(id).split(':')[0];return native&&!overrides().has(p)?native.get(id):null;},
+    resolve(query,category=''){const r=exact(query,category);if(r)return r;const fallback=resolveEntry(CORE,query,category);return fallback?.entry?{...fallback,entry:full(fallback.entry)}:fallback;},
+    exact,
+    packs(){
+      refresh();const bundled=native?native.packs():[],bundledIds=new Set(bundled.map(p=>p.id));
+      const active=new Map([...bundled,...installed.map(p=>({...p,bundled:bundledIds.has(p.id)}))].map(p=>[p.id,p]));
+      const rows=[...active.values()];
+      return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:rows,available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),bundled:bundledIds.has(id),installed:active.has(id),installedCount:active.get(id)?.total??0,skipped:active.get(id)?.skipped??0})),total:CORE.length+rows.reduce((s,p)=>s+p.total,0),native:!!native,nativeCollections:bundled.length,nativeTotal:bundled.reduce((s,p)=>s+p.total,0),nativeSkipped:bundled.reduce((s,p)=>s+p.skipped,0)};
+    }
   };
 }

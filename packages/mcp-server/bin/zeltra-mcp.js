@@ -173,7 +173,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
   try {
     session = await candidate.start();
     bridge = candidate;
