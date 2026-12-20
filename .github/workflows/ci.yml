@@ -67,8 +67,8 @@ jobs:
             proc.on("close", () => {
               const lines = out.trim().split("\n").map((l) => JSON.parse(l));
               const tools = lines.find((l) => l.id === 2)?.result?.tools || [];
-              if (tools.length !== 15) {
-                console.error("Expected 15 MCP tools, got", tools.length);
+              if (tools.length !== 19) {
+                console.error("Expected 19 MCP tools, got", tools.length);
                 process.exit(1);
               }
               console.log("Verified MCP server:", tools.map((t) => t.name).join(", "));
@@ -105,4 +105,5 @@ jobs:
             test-results/**/zeltra-studio.png
             test-results/**/professional-*.png
             test-results/**/professional-*.svg
+            test-results/**/workspace-*.png
           if-no-files-found: ignore

@@ -287,3 +287,58 @@ test('professional reference diagram renders and exports clean light/dark native
     expect(errors).toEqual([]);
   }finally{await c.close();}
 });
+
+
+test('live project workspace tracks agent and human completion across tabs; MCP App is host-driven',async({browser},testInfo)=>{
+  test.setTimeout(90000);
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  try{
+    const p=await context.newPage();await p.goto(url);await live(p);
+    await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'live-project-test',title:'Live project',nodes:[],edges:[],history:[],spatialPrompts:[]}));
+    await expect.poll(async()=>(await read()).boardId).toBe('live-project-test');
+    const spec={"planId":"app-release","title":"Launch a production app","description":"Implement, test and release an app with verifiable milestones.","phases":[{"id":"foundation","title":"Foundation","tasks":[{"id":"api","title":"Build backend API","acceptance":"Unit tests pass","assignee":"Backend agent"},{"id":"ui","title":"Build frontend","acceptance":"Browser tests pass","dependsOn":["api"],"assignee":"Frontend agent"}]},{"id":"verification","title":"Verification","tasks":[{"id":"release","title":"Ship release","acceptance":"CI passes","dependsOn":["ui"]}]}]};
+    const proposal=await tool('propose_project_plan',spec);expect(proposal.status).toBe(200);
+    const planId=JSON.parse(proposal.body.text).planId,taskId='plan:app-release:task:api',uiId='plan:app-release:task:ui';
+    const shown=await tool('show_workspace',{planId,view:'plan'});expect(shown.status).toBe(200);
+    const snapshot=JSON.parse(shown.body.text);expect(snapshot.plan.total).toBe(3);expect(snapshot.plan.active).toBe(false);
+    const w=await context.newPage(),errors=[];w.on('pageerror',e=>errors.push(e.message));await w.goto(snapshot.localUrl);
+    await expect(w.locator('#workspace-title')).toHaveText('Launch a production app');
+    await expect(w.locator('#notice')).toContainText('awaiting human review');
+    expect((await tool('update_task_status',{taskId,status:'done',expectedVersion:0,evidence:'Test result'})).status).toBe(400);
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.some(n=>n.workflow?.type==='plan'))).toBe(true);
+    await p.locator('#btn-accept-all').click();await expect.poll(async()=>(await read()).nodes.every(n=>n.diff.state==='committed')).toBe(true);
+    await expect(w.locator('#notice')).toBeHidden();
+    expect((await tool('update_task_status',{taskId:uiId,status:'done',expectedVersion:0,evidence:'Premature'})).status).toBe(400);
+    const mark=await tool('update_task_status',{taskId,status:'done',expectedVersion:0,evidence:'API suite: 42 tests passed',agentId:'backend'});expect(mark.status).toBe(200);
+    await expect(w.locator('#percent')).toHaveText('33%');
+    await expect(w.locator('[data-task-id="'+taskId+'"]')).toContainText('Agent-reported (backend): API suite: 42 tests passed');
+    await expect.poll(()=>p.evaluate(id=>window.ZeltraAI.getBoard().nodes.find(n=>n.id===id)?.workflow.status,taskId)).toBe('done');
+    await w.locator('[data-task-id="'+uiId+'"] .task-mark').click();
+    await w.locator('#task-evidence').fill('Human verified browser output');
+    await w.locator('#save-task').click();
+    await expect(w.locator('#percent')).toHaveText('67%');
+    await expect(w.locator('[data-task-id="'+uiId+'"]')).toContainText('Human update: Human verified browser output');
+    await w.screenshot({path:testInfo.outputPath('workspace-checklist.png')});
+    await w.locator('#view-board').click();await expect(w.locator('#board-image')).toBeVisible();
+    await expect.poll(()=>w.locator('#board-image').evaluate(i=>i.naturalWidth)).toBeGreaterThan(0);
+    await w.screenshot({path:testInfo.outputPath('workspace-diagram.png')});
+    expect(errors).toEqual([]);
+    // Real stdio resource + sandboxed host fixture. No localhost requests
+    // from the iframe: all refreshes go through the simulated MCP host.
+    const cli=spawn(process.execPath,['packages/mcp-server/bin/zeltra-mcp.js'],{env:{...process.env,ZELTRA_PORT:String(port)},stdio:['pipe','pipe','pipe']});
+    let raw='';cli.stdout.on('data',b=>raw+=b);
+    cli.stdin.end(JSON.stringify({jsonrpc:'2.0',id:1,method:'resources/read',params:{uri:'ui://zeltra/workspace.html'}})+'\n');
+    await once(cli,'exit');const response=JSON.parse(raw.trim()).result.contents[0];
+    expect(response.mimeType).toBe('text/html;profile=mcp-app');
+    const host=await context.newPage();
+    await host.goto(url+'/workspace.html');
+    await host.evaluate(({html,data})=>{
+      document.body.replaceChildren();const frame=document.createElement('iframe');frame.id='app';frame.setAttribute('sandbox','allow-scripts');frame.style.cssText='width:100%;height:900px;border:0';
+      window.addEventListener('message',e=>{if(e.source!==frame.contentWindow)return;const m=e.data;if(m.method==='ui/initialize'){frame.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2026-01-26',hostContext:{theme:'light',availableDisplayModes:['inline','fullscreen'],displayMode:'inline'}}},'*');}else if(m.method==='ui/notifications/initialized'){frame.contentWindow.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-input',params:{arguments:{view:'plan',planId:data.plan.id}}},'*');frame.contentWindow.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:data}},'*');}else if(m.method==='tools/call'){frame.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,result:{structuredContent:data}},'*');}});
+      frame.srcdoc=html;document.body.append(frame);
+    },{html:response.text,data:JSON.parse((await tool('show_workspace',{planId,view:'plan'})).body.text)});
+    const embedded=host.frameLocator('#app');await expect(embedded.locator('#percent')).toHaveText('67%');
+    await expect(embedded.locator('#connection')).toHaveText('Live via MCP host');await expect(embedded.locator('.task-edit')).toHaveCount(0);
+    await host.screenshot({path:testInfo.outputPath('workspace-mcp-app.png')});
+  }finally{await context.close();}
+});

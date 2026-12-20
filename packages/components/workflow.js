@@ -82,7 +82,7 @@ export function updateTaskStatus(doc,args,{actor='agent'}={}){
   const {taskId,status,expectedVersion}=args;
   if(typeof taskId!=='string'||!TASK_STATUSES.includes(status)||!Number.isSafeInteger(expectedVersion)||expectedVersion<0)throw Error('Task ID, status and expectedVersion are required');
   const n=doc.nodes.find(n=>n.id===taskId&&n.workflow?.type==='task');
-  if(!n||!live(n))throw Error('Task must exist and be committed');
+  if(!n||!live(n)||n.locked)throw Error('Task must exist, be unlocked and be committed');
   const p=projectPlans(doc,n.workflow.planId);if(!p.active)throw Error('Review or repair all plan items before updating task status');
   if(n.workflow.version!==expectedVersion)throw Error('Task version conflict: refresh plan');
   const evidence=clean(args.evidence,1600,'evidence',['done','blocked'].includes(status));

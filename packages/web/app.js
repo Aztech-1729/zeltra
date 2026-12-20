@@ -1041,7 +1041,7 @@ function updateUI() {
   const replayList = document.getElementById('replay-list');
   replayList.innerHTML = '';
   for (const h of state.doc.history) {
-    const ag = state.doc.agents.find((a) => a.id === h.agentId) || { role: 'Human', color: '#64748b' };
+    const ag = state.doc.agents.find((a) => a.id === h.agentId) || { role: h.agentId?.startsWith('agent:')?h.agentId.slice(6):'Human', color: '#64748b' };
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `step-card${curr === h.step ? ' active' : ''}`;
