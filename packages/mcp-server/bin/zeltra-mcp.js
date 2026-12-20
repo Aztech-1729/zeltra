@@ -12,6 +12,7 @@ import { repositoryArchitecture } from './architecture.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(pkgRoot,'package.json'),'utf8')).version;
+if(process.argv.includes('--version')){console.log(VERSION);process.exit(0);}
 const vendorRoot = path.join(pkgRoot, 'vendor');
 const isBundled = fs.existsSync(path.join(vendorRoot, 'engine/index.js'));
 const PACKAGES_ROOT = isBundled ? vendorRoot : path.resolve(pkgRoot, '..');
@@ -155,7 +156,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
   try {
     session = await candidate.start();
     bridge = candidate;

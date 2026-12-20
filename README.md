@@ -125,7 +125,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `search_templates` | Find editable starter diagrams. |
 
 
-## Universal Component Engine & Studio (v0.3 preview)
+## Universal Component Engine & Studio
 
 Open the Component Library from the left rail or press `/`. Search by name, choose a category or pack, click/drag a component onto the canvas, or Shift-click to apply it to a selected node. Smart styling matches recognized labels. The Templates tab inserts editable native diagrams; Layout arranges the selected graph. Brand cards are native Canvas elements, not external images: their safe static vector snapshot is saved in `.zeltra.json` and included in SVG and raster exports. Export asset credits alongside redistributed diagrams.
 
@@ -146,7 +146,7 @@ npm run assets -- remove tabler
 npm run assets -- import ./licensed-svg-folder my-company-icons MIT
 ```
 
-Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab shows local install commands and availability. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
+Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab installs eligible collections directly after confirmation, displays progress, and supports cancellation. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
 
 ### Agent workflow
 
@@ -195,7 +195,7 @@ Example arguments to `propose_diagram`:
 
 The dependency-free layout uses layers and deterministic placement (including cycles); it is not ELK or a full obstacle-avoiding router. Twelve starter diagrams cover common workflows, not full UML/BPMN execution or all proprietary stencil formats. Mermaid/Excalidraw interchange remains lossy for semantic branding; use native JSON for complete fidelity. For security, imported SVG is parsed through a restricted static vector grammar; scripts, external resources, event handlers, gradients and other unsupported constructs are not executed.
 
-**Upgrade note:** stop any existing bridge v2 owner before running this preview, which uses bridge protocol v3. Existing native boards remain readable. Preview UI does not imply a published v0.3 release.
+**Upgrade note:** this development branch uses bridge protocol v4. Stop any old v3 owner before launching it. Existing boards and legacy asset packs remain readable.
 
 ### Reusable Agent Skill (`SKILL.md`)
 Copy [`skills/zeltra/SKILL.md`](skills/zeltra/SKILL.md) into any Agent Skills-compatible directory:
@@ -304,4 +304,12 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 
 `npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
 
-**Upgrade note:** this preview uses bridge protocol v3. Stop any existing v0.1.x/v0.2.x owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
+**Upgrade note:** this development branch uses bridge protocol v4. Stop any existing v0.1.x/v0.2.x/v0.3.0 owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
+
+## Studio hardening
+
+- Choose an existing component to see local, explainable architecture suggestions. Clicking Propose creates a normal reviewable node and connector; suggestions are not AI model output and are optional design ideas, not architectural requirements.
+- MCP `suggest_components` accepts `nodeId` for contextual suggestions. `propose_diagram_diff` accepts `editEdges: [{id,updates}]` and `deleteEdgeIds: [id]`. Supported connector edits: label, routing, ports, arrowheads and style; rewire via delete + add. Pending connectors cannot be changed until reviewed.
+- Elbow connectors use bounded obstacle-aware orthogonal routing, with shared Canvas/SVG/hit-test geometry. Dense or overlapping obstacles can force a fallback; the router is not an exhaustive graph optimizer.
+- Pack downloads run in a separate child process, one job at a time, only through the local browser UI after confirmation. CLI and MCP remain available; agents cannot start downloads. Content-addressed pack files protect a previous installation against partial writes; cancellation leaves completed collections installed. Older generations remain on disk until pack removal.
+- `npm run test:assets-online` exercises real upstream downloads. `npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77` verifies the public release and executes the installed package. `zeltra-mcp --version` reports the package version.

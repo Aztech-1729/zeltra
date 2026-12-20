@@ -33,6 +33,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:assets-online
 
+      - name: Verify public npm release baseline
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77
+
       - name: Verify installed standalone npm package
         run: npm run test:packed
       - name: Verify MCP server stdio JSON-RPC handshake

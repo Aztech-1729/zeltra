@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
-const MAGIC='zeltra-bridge-v3';
+const MAGIC='zeltra-bridge-v4';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
@@ -95,7 +95,7 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.3.0'}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
   let store,session;
   const rootReal=fs.realpathSync(root);
@@ -182,7 +182,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       let real;
       try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
       const within=path.relative(rootReal,real);
-      const publicComponentModules=new Set(['catalog.js','core.js','diagram.js','layout.js','templates.js']);
+      const publicComponentModules=new Set(['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js']);
       const actualParts=within.split(path.sep);
       const publicRoot=['web','schema','engine'].includes(actualParts[0])||(actualParts[0]==='components'&&actualParts.length===2&&publicComponentModules.has(actualParts[1]));
       if(within.startsWith('..')||path.isAbsolute(within)||!publicRoot||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
@@ -229,7 +229,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     async start(){
       await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
       try{
-        session={service:MAGIC,port:server.address().port,token,ownerPid:process.pid};
+        session={service:MAGIC,port:server.address().port,token,ownerPid:process.pid,version};
         store=createStore(stateFile||defaultFile(port),makeDocument,validate);
         return session;
       }catch(err){server.close();throw err;}

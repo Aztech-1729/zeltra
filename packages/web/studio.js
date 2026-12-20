@@ -23,7 +23,7 @@ function importSVG(source,name){
   const c={id:'local:'+crypto.randomUUID(),name:name.slice(0,120)||'Custom icon',category:'Custom',source:'user-local',license:'User-provided; verify usage rights',revision:'local',pack:'local',kind:'rectangle',aliases:[name.slice(0,120)],icon:{body,left:v[0],top:v[1],width:v[2],height:v[3],color:'#475569'}};
   if(!validateComponent(c))throw Error('Invalid vector asset');return c;
 }
-export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,showAgents,showHistory,toast}){
+export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,showAgents,showHistory,toast,getSuggestions=()=>[],applySuggestion=()=>{}}){
   const panel=$('component-library'),search=$('component-query'),categories=$('component-category'),packFilter=$('component-pack-filter'),results=$('component-results'),status=$('component-status'),pages=$('component-pages'),title=$('component-panel-title');
   let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
@@ -71,13 +71,21 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   }
   jobCancel.addEventListener('click',async()=>{try{jobState=await request('/api/asset-job',undefined,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel'})});renderJob();pollJob();}catch(e){toast(e.message);}});
 
+  let suggestionKey='';
+  function refreshSuggestions(){
+    const list=$('component-suggestion-list'),section=$('component-suggestions');
+    const suggestions=getSuggestions();const key=JSON.stringify(suggestions);
+    section.hidden=tab!=='components'||!suggestions.length;
+    if(key===suggestionKey)return;suggestionKey=key;list.replaceChildren();
+    for(const s of suggestions){const row=el('div','studio-suggestion'),text=el('div','suggestion-text');text.append(el('strong','',s.component.name),el('small','',s.reason));const b=el('button','btn suggestion-insert','Propose');b.type='button';b.dataset.suggestionId=s.component.id;b.addEventListener('click',()=>applySuggestion(s));row.append(text,b);list.append(row);}
+  }
   function setTab(value){
     tab=value;offset=0;search.value='';title.textContent=value==='templates'?'Template Library':value==='packs'?'Component Packs':'Component Library';
     search.placeholder=value==='templates'?'Search editable templates…':value==='packs'?'Find an upstream collection…':'Search MongoDB, Claude, Kubernetes…';
     for(const b of panel.querySelectorAll('[data-library-tab]'))b.setAttribute('aria-pressed',String(b.dataset.libraryTab===tab));
     categories.hidden=tab!=='components';packFilter.hidden=tab!=='components';
     for(const b of document.querySelectorAll('[data-studio-view]'))b.setAttribute('aria-pressed',String(opened&&b.dataset.studioView===tab));
-    refresh();if(tab==='packs')pollJob();
+    refreshSuggestions();refresh();if(tab==='packs')pollJob();
   }
   function open(value='components'){
     opened=true;panel.hidden=false;document.body.classList.add('studio-library-open');
@@ -163,7 +171,7 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
       setPackOptions();setTab('components');packFilter.value='local';refresh();toast('Imported safe SVG component');
     }catch(err){toast('SVG import failed: '+err.message);}finally{e.target.value='';}
   });
-  return {open,close,isOpen:()=>opened,drag:id=>lastItems.get(id),refresh,init(){
+  return {open,close,isOpen:()=>opened,drag:id=>lastItems.get(id),refresh,refreshSuggestions,init(){
     let show=innerWidth>=1400;try{const saved=localStorage.getItem(OPEN_KEY);if(saved!==null)show=saved==='1';}catch{}
     if(show)open();
   }};

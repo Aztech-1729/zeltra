@@ -88,3 +88,6 @@ When the user asks to version-control or map a local repository:
 - **Repository:** https://github.com/Aztech-1729/zeltra
 - **npm:** https://www.npmjs.com/package/zeltra-mcp
 - **License:** MIT
+
+### Connector review and contextual suggestions
+Use `suggest_components` with `nodeId` to inspect optional architecture suggestions; they are deterministic local heuristics, not requirements. Submit connector label, routing, port, arrowhead, or style changes in `editEdges: [{id,updates}]`, or submit deletion in `deleteEdgeIds`; rewire with a delete and add proposal. Never bypass pending review. User-approved asset installation is in the local UI/CLI, not an MCP mutation.

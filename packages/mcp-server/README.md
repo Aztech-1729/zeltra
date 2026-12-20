@@ -124,3 +124,7 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 ## Universal Component Engine
 
 196 curated components, local SVG/JSON imports, optional version-pinned asset packs, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list`, `--assets install technology`, `--assets install ai`, or `--assets install all` to inspect and explicitly download eligible packs. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
+
+## Connector review and local suggestions
+
+`propose_diagram_diff` now supports `editEdges` and `deleteEdgeIds` (rewiring remains delete + add). `suggest_components` can accept a board `nodeId` to return local contextual suggestions. Pack downloads are user-authorized in the browser or local CLI, never exposed as agent tools. Stop older v3 owners before running bridge v4.
