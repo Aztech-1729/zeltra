@@ -1,9 +1,12 @@
+import {fitText,textBox,contrastInk} from './typography.js';
+import {presentationSVG,isPresentation} from './presentation.js';
 import {orthogonalSVGPath} from './router.js';
 import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
 import { getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
 
-export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = true } = {}) {
+export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = true, showDiff=true } = {}) {
+  if(!showDiff)doc={...doc,nodes:doc.nodes.filter(n=>n.diff?.state!=='deleted'),edges:doc.edges.filter(e=>e.diff?.state!=='deleted'&&doc.nodes.some(n=>n.id===e.from&&n.diff?.state!=='deleted')&&doc.nodes.some(n=>n.id===e.to&&n.diff?.state!=='deleted'))};
   const b = getDocumentBounds(doc, 64);
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(b.w * scale);
@@ -19,9 +22,9 @@ export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = tr
   const docNodes = doc.nodes || [];
   const docEdges = doc.edges || [];
   const nodeMap = new Map(docNodes.map((n) => [n.id, n]));
-  for (const n of docNodes.filter((x) => x.kind === 'frame')) renderNode(ctx, n, { isDark });
-  for (const e of docEdges) renderEdge(ctx, e, nodeMap, { isDark });
-  for (const n of docNodes.filter((x) => x.kind !== 'frame')) renderNode(ctx, n, { isDark });
+  for (const n of docNodes.filter((x) => x.kind === 'frame')) renderNode(ctx, n, { isDark,showDiff });
+  for (const e of docEdges) renderEdge(ctx, e, nodeMap, { isDark,showDiff });
+  for (const n of docNodes.filter((x) => x.kind !== 'frame')) renderNode(ctx, n, { isDark,showDiff });
   return canvas.toDataURL('image/png');
 }
 
@@ -45,7 +48,8 @@ export function exportAssetNotices(doc){
   for(const n of doc.nodes||[])if(n.component){const c=n.component,key=c.sourceId||c.id;seen.set(key,[c.name,key,c.source,c.license,c.revision].filter(Boolean).join(' | '));}
   return 'Zeltra component asset credits\nThird-party artwork and brand marks retain their upstream license and trademark terms.\n'+[...seen.values()].sort().join('\n')+'\n';
 }
-export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) {
+export function exportToSVG(doc, { isDark = true, withBackground = true, showDiff=true } = {}) {
+  if(!showDiff){const nodes=doc.nodes.filter(n=>n.diff?.state!=='deleted').map(n=>({...n,diff:{state:'committed'}})),ids=new Set(nodes.map(n=>n.id));doc={...doc,nodes,edges:doc.edges.filter(e=>e.diff?.state!=='deleted'&&ids.has(e.from)&&ids.has(e.to)).map(e=>({...e,diff:{state:'committed'}}))};}
   const b = getDocumentBounds(doc, 64);
   const docNodes = doc.nodes || [];
   const docEdges = doc.edges || [];
@@ -84,6 +88,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
   });
 
   function nodeSVG(n) {
+    if(isPresentation(n))return presentationSVG(n,{isDark,showDiff});
     if(n.component){const card=componentCardSVG(n,{isDark});if(card)return card;}
     const { x, y, w, h } = n;
     const cx = x + w / 2;
@@ -139,42 +144,14 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
         shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10"${attrs}/>`;
     }
 
-    const lines = String(n.label || '').split('\n');
-    const size = st.fontSize || 18;
-    const labelInk = fill !== 'none' && n.kind !== 'frame' && n.kind !== 'text' ? '#0f172a' : ink;
-    const rawAlign = st.textAlign;
-    let labels = '';
-
-    if (n.kind !== 'freehand' && n.kind !== 'image' && n.label) {
-      if (n.kind === 'frame') {
-        labels = lines
-          .map(
-            (line, i) =>
-              `<text x="${x + 14}" y="${y + size + i * size * 1.25}" fill="${labelInk}" font-size="${esc(size)}" font-family="${esc(getFontFamily(st.fontStyle))}" text-anchor="start" dominant-baseline="central">${esc(line)}</text>`
-          )
-          .join('');
-      } else if (n.kind === 'text') {
-        const anchor = rawAlign === 'center' ? 'middle' : rawAlign === 'right' ? 'end' : 'start';
-        const tx = anchor === 'middle' ? cx : anchor === 'end' ? x + w : x;
-        labels = lines
-          .map(
-            (line, i) =>
-              `<text x="${tx}" y="${y + size + i * size * 1.25}" fill="${labelInk}" font-size="${esc(size)}" font-family="${esc(getFontFamily(st.fontStyle))}" text-anchor="${anchor}" dominant-baseline="central">${esc(line)}</text>`
-          )
-          .join('');
-      } else {
-        const anchor = rawAlign === 'left' ? 'start' : rawAlign === 'right' ? 'end' : 'middle';
-        const tx = anchor === 'start' ? x + 11 : anchor === 'end' ? x + w - 11 : cx;
-        const maxH = n.kind === 'cylinder' ? Math.max(24, h - Math.min(16, h * 0.2) * 2.2) : Math.max(24, h - 14);
-        const fitSize = Math.max(9.5, Math.min(size, maxH / Math.max(1, lines.length * 1.2)));
-        const cyAdjusted = n.kind === 'cylinder' ? cy + Math.min(16, h * 0.2) * 0.45 : cy;
-        labels = lines
-          .map(
-            (line, i) =>
-              `<text x="${tx}" y="${cyAdjusted + (i - (lines.length - 1) / 2) * fitSize * 1.2}" fill="${labelInk}" font-size="${esc(fitSize.toFixed(1))}" font-family="${esc(getFontFamily(st.fontStyle))}" text-anchor="${anchor}" dominant-baseline="central">${esc(line)}</text>`
-          )
-          .join('');
-      }
+    const box=textBox(n),rawAlign=st.textAlign,align=n.kind==='frame'?'left':rawAlign||(n.kind==='text'?'left':'center');
+    const anchor=align==='left'?'start':align==='right'?'end':'middle',tx=align==='left'?box.x:align==='right'?box.x+box.w:box.x+box.w/2;
+    const labelInk=fill!=='none'&&n.kind!=='frame'&&n.kind!=='text'?contrastInk(st.fill,isDark):ink;
+    let labels='';
+    if(n.kind!=='freehand'&&n.kind!=='image'&&n.label){
+      const fitted=fitText(n.kind==='frame'?String(n.label).toUpperCase():n.label,{width:box.w,height:box.h,size:st.fontSize||18,weight:st.fontStyle==='hand'?600:500,lineHeight:1.18});
+      const top=box.top?box.y:box.y+(box.h-fitted.lines.length*fitted.lh)/2;
+      labels=fitted.lines.map((line,i)=>'<text x="'+tx+'" y="'+(top+(i+.5)*fitted.lh)+'" fill="'+labelInk+'" font-size="'+fitted.size+'" font-family="'+esc(getFontFamily(st.fontStyle))+'" text-anchor="'+anchor+'" dominant-baseline="central">'+esc(line)+'</text>').join('');
     }
 
     const strike =
