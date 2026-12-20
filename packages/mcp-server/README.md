@@ -5,8 +5,8 @@
 <h1 align="center">zeltra-mcp</h1>
 
 <p align="center">
-  <strong>Zero-dependency MCP server &amp; live WebSocket whiteboard bridge for AI agents.</strong><br/>
-  Built from scratch around the lean <code>.zeltra.json</code> format — Visual Diffs, Live Multi-Agent Cursors, Circle-to-Edit &amp; Replay.
+  <strong>Zero-dependency MCP server &amp; live WebSocket whiteboard bridge (v5) for AI agents — v0.4.1.</strong><br/>
+  Built from scratch around the lean <code>.zeltra.json</code> format — Visual Diffs, 60fps Live Multi-Agent Cursors, Circle-to-Edit, Project Plans &amp; Replay.
 </p>
 
 <p align="center">
@@ -51,10 +51,10 @@
 Serve the full **Zeltra** live whiteboard + WebSocket bridge with one command:
 
 ```bash
-npx -y zeltra-mcp --serve
+npx -y zeltra-mcp@0.4.1 --serve
 ```
 
-Open **`http://127.0.0.1:4477`** in your browser. Zero API keys, zero setup, zero external dependencies.
+Open **`http://127.0.0.1:4477`** in your browser. Zero API keys, zero setup, zero external dependencies. Also published as `@aztech-1729/zeltra-mcp@0.4.1` on GitHub Packages.
 
 ---
 
@@ -108,15 +108,15 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 | `get_project_plan` | Read plan progress, per-task versions, evidence and dependencies |
 | `export_project_plan` | Export a plan as Markdown checklist or JSON |
 | `update_task_status` | Update accepted task status (`todo`/`in_progress`/`blocked`/`done`) with evidence |
-| `show_workspace` | Return live canvas URL & focus or launch a floating Chromium/Chrome/Edge app window (`openBrowser:true`) |
+| `show_workspace` | Return live canvas URL & focus already-open window or launch a floating Chromium/Chrome/Edge `--app` window (`openBrowser:true`, optional `forceNewWindow:true`) |
 
 ---
 
-## Features Included in the Standalone Bundle
+## Features Included in the Standalone Bundle (v0.4.1)
 - Full **`.zeltra.json` v1.0** schema & validator (`vendor/schema`)
-- From-scratch **Canvas 2D engine** with editorial presentation cards, typed diagrams, rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
-- Full-screen **Zeltra Studio v0.4.0** (100% canvas-only, floating Chromium app window) with dark/light modes, **right-click context menu**, **copy/cut/paste**, **images**, **15 tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
-- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v5)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
+- From-scratch **Canvas 2D engine** with editorial presentation cards, typed diagrams (clean single-numbered `sequence`, `erd`, `uml`, `bpmn`, `c4`), dark-mode obsidian DB cylinders (`adaptFillForDark`/`adaptStrokeForDark`), SVG `<clipPath>` rounded cards, rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
+- Full-screen **Zeltra Studio v0.4.1** (100% canvas-only, floating Chromium `--app` window — no separate HTML checklist page) with dark/light parity, responsive zero-overlap HUD (`760px–1440px`), **60fps smooth AI cursors** (rAF lerp, tapered fading trails, glow halos & pulse rings), **real-time multi-window sync** (`sync_request`, `liveCursors` replay, `#conflict-bar`, debounced `autoAcceptAI`, `no-store` caching), **right-click context menu**, **copy/cut/paste**, **images**, **15 drawing tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
+- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v5)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`) — verified with **73/73** unit & integration tests
 
 ---
 
@@ -140,4 +140,4 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.
 
 ## Native artwork distribution
-The package includes a lossless seekable Brotli archive with 590,479 native icon entries across 296 collections. No raw Iconify/Lobe dependencies are installed at runtime, no manual pack installation is needed, and no full archive extraction is performed. Search by stable `pack:name` IDs. Build-only pinned artwork packages are required by contributors, not end users. Original artwork licenses apply; see the included `vendor/components/native-credits/` for attribution and license information. Update Zeltra to update its built-in catalog.
+The package includes a lossless seekable Brotli archive with **590,479 native icon entries across 296 collections** (`850.3 MB → 94.2 MB`, `88.92%` smaller). No raw Iconify/Lobe dependencies are installed at runtime, no manual pack installation is needed, and no full archive extraction is performed. Search by stable `pack:name` IDs. Build-only pinned artwork packages are required by contributors, not end users. Original artwork licenses apply; see the included `vendor/components/native-credits/` for attribution and license information. Update Zeltra to update its built-in catalog.
