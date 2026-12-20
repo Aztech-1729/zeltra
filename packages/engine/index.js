@@ -5,3 +5,4 @@ export * from './choreography.js';
 export * from './exporter.js';
 export * from './merge.js';
 export * from './interop.js';
+export * from './component-render.js';

@@ -46,6 +46,8 @@ export function compileDiagram(spec,{registry=local,existing={nodes:[],edges:[]}
     const origin=spec.origin||{x:maxX,y:0};
     const positions=new Map(layoutGraph(nodes,edges,{direction:spec.direction||'LR',origin}).map(p=>[p.id,p]));
     for(const n of nodes)Object.assign(n,positions.get(n.id));
+    const lookup=new Map([...existing.nodes,...nodes].map(n=>[n.id,n]));
+    for(const e of edges){const a=lookup.get(e.from),b=lookup.get(e.to);if(!a||!b)continue;const dx=(b.x+b.w/2)-(a.x+a.w/2),dy=(b.y+b.h/2)-(a.y+a.h/2),horizontal=(spec.direction||'LR')==='LR';if(!e.fromPort)e.fromPort=horizontal?(dx>=0?'east':'west'):(dy>=0?'south':'north');if(!e.toPort)e.toPort=horizontal?(dx>=0?'west':'east'):(dy>=0?'north':'south');}
     // In automatic mode explicit origins may not cover existing content.
     const inspect=inspectDiagram([...existing.nodes,...nodes],[...existing.edges,...edges]);
     const newIds=new Set(nodes.map(n=>n.id));if(inspect.issues.some(i=>i.type==='overlap'&&i.nodes?.some(id=>newIds.has(id))))warnings.push('Some nodes overlap existing content; use a different origin or auto_layout.');

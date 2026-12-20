@@ -1,3 +1,4 @@
+import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
 import { getDocumentBounds, getEdgeAnchors, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
 
@@ -56,7 +57,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
     const a = nodes.get(e.from);
     const z = nodes.get(e.to);
     if (!a || !z) return '';
-    const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, z);
+    const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, z, e);
     const mx = (x1 + x2) / 2;
     const my = (y1 + y2) / 2;
     let route = `M ${x1} ${y1} L ${x2} ${y2}`;
@@ -98,6 +99,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
   });
 
   function nodeSVG(n) {
+    if(n.component){const card=componentCardSVG(n,{isDark});if(card)return card;}
     const { x, y, w, h } = n;
     const cx = x + w / 2;
     const cy = y + h / 2;

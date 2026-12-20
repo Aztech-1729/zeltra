@@ -1,3 +1,4 @@
+import { renderComponentCard } from './component-render.js';
 // @zeltra/engine — From-scratch deterministic hand-drawn Canvas 2D renderer
 // Supports: nodes, cylinder DB, frames, sticky notes, freehand loops,
 // perimeter-aware curved/elbow/straight edges, Visual Diff overlays, and live AI cursors.
@@ -299,7 +300,9 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   ctx.lineJoin = 'round';
   applyDash(ctx, st.strokeStyle || 'solid', sw);
 
-  if (node.kind === 'frame') {
+  if (node.component && renderComponentCard(ctx,node,{isDark})) {
+    // The branded card is native Canvas geometry; diff and lock overlays follow.
+  } else if (node.kind === 'frame') {
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 14);
@@ -575,7 +578,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   }
 }
 
-export function getEdgeAnchors(a, b) {
+export function getEdgeAnchors(a, b, edge = {}) {
   const ax = a.x + a.w / 2;
   const ay = a.y + a.h / 2;
   const bx = b.x + b.w / 2;
@@ -583,6 +586,8 @@ export function getEdgeAnchors(a, b) {
   const dx = bx - ax;
   const dy = by - ay;
   const pad = 6;
+  const port=(n,p)=>({north:[n.x+n.w/2,n.y-pad],south:[n.x+n.w/2,n.y+n.h+pad],west:[n.x-pad,n.y+n.h/2],east:[n.x+n.w+pad,n.y+n.h/2]}[p]);
+  if(edge.fromPort||edge.toPort){const horizontal=Math.abs(dx)>=Math.abs(dy),start=edge.fromPort||(horizontal?(dx>=0?'east':'west'):(dy>=0?'south':'north')),end=edge.toPort||(horizontal?(dx>=0?'west':'east'):(dy>=0?'north':'south'));const p=port(a,start),q=port(b,end);if(p&&q)return {x1:p[0],y1:p[1],x2:q[0],y2:q[1],dir:['east','west'].includes(start)?'h':'v'};}
 
   if (Math.abs(dx) >= Math.abs(dy)) {
     return dx >= 0
@@ -598,7 +603,7 @@ function getEdgeGeometry(edge, nodeMap) {
   const a = nodeMap.get(edge.from);
   const b = nodeMap.get(edge.to);
   if (!a || !b) return null;
-  const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, b);
+  const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, b, edge);
   const routing = edge.routing || 'curved';
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;

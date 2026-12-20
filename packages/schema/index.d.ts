@@ -77,6 +77,8 @@ export interface ZeltraEdge {
   to: string;
   label?: string;
   routing?: EdgeRouting;
+  fromPort?: 'north' | 'east' | 'south' | 'west';
+  toPort?: 'north' | 'east' | 'south' | 'west';
   arrowStart?: boolean;
   arrowEnd?: boolean;
   style?: Pick<NodeStyle, 'stroke' | 'strokeWidth' | 'strokeStyle' | 'roughness'>;

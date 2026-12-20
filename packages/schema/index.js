@@ -90,6 +90,8 @@ export function createEdge(partial = {}) {
     to: String(partial.to || ''),
     label: partial.label ?? '',
     routing: EDGE_ROUTINGS.includes(partial.routing) ? partial.routing : 'curved',
+    fromPort: ['north','east','south','west'].includes(partial.fromPort) ? partial.fromPort : undefined,
+    toPort: ['north','east','south','west'].includes(partial.toPort) ? partial.toPort : undefined,
     arrowStart: partial.arrowStart === true ? true : undefined,
     arrowEnd: partial.arrowEnd === false ? false : undefined,
     style: {
@@ -165,7 +167,7 @@ export function validateDocument(input) {
     if (d.previous != null) {
       if (!object(d.previous)) bad(p+'.previous','expected object');
       else {
-        const allowed = ['kind','x','y','w','h','label','component','src','locked','groupId','points','seed','style','from','to','routing','arrowStart','arrowEnd'];
+        const allowed = ['kind','x','y','w','h','label','component','src','locked','groupId','points','seed','style','from','to','routing','fromPort','toPort','arrowStart','arrowEnd'];
         if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
         checkItem(d.previous,p+'.previous',true);
       }
@@ -186,6 +188,7 @@ export function validateDocument(input) {
     if (n.arrowEnd !== undefined && typeof n.arrowEnd !== 'boolean') bad(p+'.arrowEnd','expected boolean');
     if (n.points !== undefined && (!Array.isArray(n.points) || n.points.length > 50000 || !n.points.every(point))) bad(p+'.points','invalid points');
     if (n.seed !== undefined && !Number.isFinite(n.seed)) bad(p+'.seed','invalid seed');
+    for(const k of ['fromPort','toPort'])if(n[k]!==undefined&&!['north','east','south','west'].includes(n[k]))bad(p+'.'+k,'invalid connection port');
     if (n.routing !== undefined && !EDGE_ROUTINGS.includes(n.routing)) bad(p+'.routing','invalid routing');
     for (const k of ['from','to']) if (n[k] !== undefined && !idOK(n[k])) bad(p+'.'+k,'invalid endpoint');
     checkStyle(n.style,p+'.style');
