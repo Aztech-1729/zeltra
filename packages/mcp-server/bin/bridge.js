@@ -179,10 +179,11 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       const relative=clean==='/'?'web/index.html':clean.startsWith('/packages/')?clean.slice(10):/^\/(engine|schema|components)\//.test(clean)?clean.slice(1):'web'+clean;
       const parts=relative.split('/');
       if(!['web','engine','schema','components'].includes(parts[0])||parts.some(p=>!p||p==='..'||p.startsWith('.')||p.includes('\\')))return json(res,403,{error:'Forbidden path'});
+      const publicComponentModules=new Set(['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js','professional.js']);
+      if(parts[0]==='components'&&(parts.length!==2||!publicComponentModules.has(parts[1])))return json(res,403,{error:'Forbidden path'});
       let real;
       try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
       const within=path.relative(rootReal,real);
-      const publicComponentModules=new Set(['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js','professional.js']);
       const actualParts=within.split(path.sep);
       const publicRoot=['web','schema','engine'].includes(actualParts[0])||(actualParts[0]==='components'&&actualParts.length===2&&publicComponentModules.has(actualParts[1]));
       if(within.startsWith('..')||path.isAbsolute(within)||!publicRoot||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
