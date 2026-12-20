@@ -109,16 +109,16 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `get_circled_context` | Retrieve pending Circle-to-Edit prompts and enclosed target nodes |
 | `propose_diagram_diff` | Add, edit, or delete nodes & edges as visual diffs with `reason` + `diffGroupId` |
 | `move_agent_cursor` | Stream live named cursor positions over WebSocket |
-| `resolve_diff` | Accept or reject a single change or all pending diffs |
+| `resolve_diff` | Compatibility stub; decisions require human review in the UI |
 | `export_board` | Export `.zeltra.json` or SVG vector markup |
 
 ### Local board reliability and privacy
 
 The bridge binds only to loopback. Browser sessions and local MCP processes share one revisioned board per port; no external API key is needed. Local OS processes are trusted. Do not expose this bridge to the internet.
 
-The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` as the long-lived bridge owner; MCP clients on the same port attach to it. A second process does not create a divergent board.
+The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` for a foreground bridge, or start an MCP client (it starts a detached bridge when needed). Clients rediscover the bridge before tool calls and recover it on demand. A second process does not create a divergent board. If a write fails after sending, inspect the board before retrying. Detached bridges remain active after MCP exits; stop the owner process explicitly.
 
-Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. This release rejects conflicting full-board writes rather than automatically merging concurrent edits. Imported legacy local boards may require an explicit choice on first connection.
+Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. Independent changes merge against a known common revision; overlapping fields, conflicting pending reviews, or broken graph references still require an explicit choice. Imported legacy local boards may require an explicit choice on first connection.
 
 The interface uses system font fallbacks and no remote scripts. SVG export uses clean vector geometry, not pixel-identical hand-drawn ink.
 
@@ -130,7 +130,7 @@ window.ZeltraAI.proposeAddNode(
   { reason: 'Scale read traffic' }
 );
 window.ZeltraAI.runChoreography('microservices'); // 'microservices' | 'ai-pipeline' | 'pr-sprint'
-window.ZeltraAI.resolveAll('accept');
+// Approve/reject in the visible human review controls.
 window.ZeltraAI.exportSVG();
 ```
 
@@ -190,3 +190,27 @@ zeltra/
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).  
 Licensed under [MIT](LICENSE) © 2026 [Aztech-1729](https://github.com/Aztech-1729).
+
+### Review authorization
+
+MCP `resolve_diff` is retained for compatibility but returns a human-review-required error. The local browser's review controls perform decisions. The native agent token cannot open the UI write WebSocket. This is an API capability boundary, not protection against arbitrary local code execution or a malicious process controlling the browser/OS. Local processes remain trusted; never expose this server remotely.
+
+## Git-native board workflow (preview)
+
+From a Git working tree, run `zeltra-mcp --git save` to write `.zeltra/board.zeltra.json`, `zeltra-mcp --git commit "Update architecture"` to snapshot and commit only that file, `zeltra-mcp --git branches` to list branches, and `zeltra-mcp --git branch NAME` to create one. Use standard `git switch`, `git log`, and `git merge`. `zeltra-mcp --git read` prints the checked-out snapshot for import; it does not silently replace a live board. `zeltra-mcp --git architecture > architecture.zeltra.json` generates a local architecture overview from tracked paths and inferred relative JS/TS imports, not a complete dependency graph. Import the output in the browser.
+
+For an opt-in semantic merge driver, install `zeltra-mcp` on PATH, add `*.zeltra.json merge=zeltra` to the repository's `.gitattributes`, then run `git config --local merge.zeltra.driver 'zeltra-mcp --git merge-driver %O %A %B'`. Merge driver conflicts exit nonzero and preserve the ours file for manual resolution. It preserves the incoming branch's replay history and records reconciled graph changes, rather than interleaving divergent event timelines. Git commands execute only when explicitly invoked locally, never through MCP.
+
+## Diagram interchange (preview)
+
+Import `.mmd`, `.mermaid`, `.excalidraw` and `.zeltra.json` using the board Menu, or export Mermaid and Excalidraw from the export dialog. Supported Mermaid subset: flowchart/graph, simple nodes and directed arrows with optional labels. Excalidraw v2 supports rectangles, ellipses, diamonds, text, freedraw and bound arrows. Unsupported imports report errors/warnings; nonportable shapes export as basic rectangles and the formats do not retain review metadata, exact styling or replay history. Keep `.zeltra.json` for lossless native backups.
+
+## VS Code extension preview
+
+See [extensions/vscode](extensions/vscode/README.md) for local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
+
+## Verification and protected branches
+
+`npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
+
+**Upgrade note:** the v0.2 preview uses bridge protocol v2. Stop any existing v0.1.x owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.

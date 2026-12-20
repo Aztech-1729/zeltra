@@ -5,6 +5,10 @@ import {
   CHOREOGRAPHIES,
   countDiffStats,
   exportToPNG,
+  exportMermaid,
+  exportExcalidraw,
+  importMermaid,
+  importExcalidraw,
   exportToSVG,
   findNodesInBounds,
   getDocumentBounds,
@@ -17,6 +21,7 @@ import {
   renderEdge,
   renderNode,
   renderSpatialPrompt,
+  mergeBoards,
   recordBoardChanges,
   resolveAllDiffs,
   resolveItemDiff,
@@ -117,12 +122,12 @@ function toast(msg) {
 }
 
 // Revision and local draft are persisted together; never silently overwrite a conflict.
-const sync={storeId:null,revision:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
+const sync={storeId:null,revision:null,baseDoc:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
 let retryTimer;
 let choreographyActive=false;
 function persistLocal() {
   try {
-    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,dirty:sync.dirty}));
+    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,baseDoc:sync.baseDoc,dirty:sync.dirty}));
   } catch { toast('Local storage unavailable. Export your board to avoid losing edits.'); }
 }
 function setSyncStatus(text,online=false) {
@@ -794,12 +799,19 @@ document.getElementById('menu-import').addEventListener('click', () => { hideMen
 document.getElementById('import-input').addEventListener('change', async (e) => {
   const f = e.target.files?.[0]; if (!f) return;
   try {
-    const res = validateDocument(JSON.parse(await f.text()));
-    if (!res.ok) return toast(res.errors[0]);
-    state.doc = res.document; state.replayStep = null; save(); updateUI(); fitBoard();
-    toast('Imported .zeltra.json!');
-  } catch { toast('Invalid JSON file'); }
-  e.target.value = '';
+    if(f.size>8*1024*1024)throw Error('File exceeds 8 MiB limit');
+    const source=await f.text();
+    let doc,warnings=[];
+    if(/\.(mmd|mermaid)$/i.test(f.name))doc=importMermaid(source);
+    else{
+      const parsed=JSON.parse(source);
+      if(parsed?.type==='excalidraw'){const imported=importExcalidraw(parsed);doc=imported.document;warnings=imported.warnings;}
+      else {const res=validateDocument(parsed);if(!res.ok)throw Error(res.errors[0]);doc=res.document;}
+    }
+    if(warnings.length&&!confirm('Some unsupported elements will be omitted:\n'+warnings.slice(0,8).join('\n')+'\nContinue importing?'))return;
+    state.doc=doc;state.replayStep=null;save();updateUI();fitBoard();toast('Imported '+f.name);
+  }catch(err){toast('Import failed: '+err.message);}
+  finally{e.target.value='';}
 });
 
 // Export Dialog
@@ -807,10 +819,13 @@ function download(content, name, mime) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: mime }));
   a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 document.getElementById('exp-json').addEventListener('click', () => { download(JSON.stringify(state.doc, null, 2), `${state.doc.boardId}.zeltra.json`, 'application/json'); toast('Exported .zeltra.json'); });
 document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
 document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
+document.getElementById('exp-mermaid').addEventListener('click',()=>{download(exportMermaid(state.doc),state.doc.boardId+'.mmd','text/plain');toast('Exported Mermaid flowchart');});
+document.getElementById('exp-excalidraw').addEventListener('click',()=>{download(JSON.stringify(exportExcalidraw(state.doc),null,2),state.doc.boardId+'.excalidraw','application/json');toast('Exported Excalidraw scene');});
 document.getElementById('exp-webm').addEventListener('click', () => { document.getElementById('export-dialog').close(); exportReplayVideo(); });
 document.getElementById('btn-record-webm').addEventListener('click', exportReplayVideo);
 
@@ -836,10 +851,20 @@ function applyShared(msg) {
   const check=validateDocument(msg.doc);
   if(!check.ok)throw Error('Invalid shared board');
   state.doc=check.document;state.replayStep=null;state.selectedId=null;hideReviewCard();
-  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.dirty=false;sync.pending=null;sync.conflict=null;
+  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.dirty=false;sync.pending=null;sync.conflict=null;
   persistLocal();updateUI();requestRender();setSyncStatus('MCP Live',true);
 }
 function conflict(msg) {
+  // Merge only against a known common snapshot and never mid-gesture.
+  if(!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId===msg.storeId && msg.revision>=sync.revision){
+    const merged=mergeBoards(sync.baseDoc,state.doc,msg.doc);
+    if(merged.ok){
+      state.doc=merged.document;sync.storeId=msg.storeId;sync.revision=msg.revision;
+      sync.baseDoc=structuredClone(msg.doc);sync.pending=null;sync.dirty=true;sync.generation++;
+      persistLocal();updateUI();requestRender();setSyncStatus('Merged concurrent edits',true);
+      queueMicrotask(flushSync);return;
+    }
+  }
   sync.conflict=msg;sync.dirty=true;sync.pending=null;persistLocal();
   setSyncStatus('Sync conflict',true);
   toast('Shared board changed. Your draft is preserved. Use Menu to download it or choose which board to keep.');
@@ -853,7 +878,7 @@ function receiveShared(msg) {
   const own=msg.clientId===sync.clientId&&sync.pending?.requestId===msg.requestId;
   if(own){
     const changed=sync.generation!==sync.pending.generation||busyEditing();
-    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.pending=null;
+    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.pending=null;
     if(changed){sync.dirty=true;persistLocal();flushSync();}
     else applyShared(msg);
     return;
@@ -879,7 +904,7 @@ async function connectMCP(){
     const response=await fetch('/api/session',{cache:'no-store'});
     if(!response.ok)throw Error('Bridge unavailable');
     const session=await response.json();
-    if(session.service!=='zeltra-bridge-v1'||typeof session.token!=='string')throw Error('Invalid bridge');
+    if(session.service!=='zeltra-bridge-v2'||typeof session.token!=='string')throw Error('Invalid bridge');
     const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws?token='+encodeURIComponent(session.token));
     state.ws=ws;
     ws.onopen=()=>{sync.retry=0;setSyncStatus('Connecting…');};
@@ -887,8 +912,14 @@ async function connectMCP(){
       try {
         const msg=JSON.parse(event.data);
         if(msg.type==='doc_update')receiveShared(msg);
-        else if(msg.type==='conflict')conflict(msg);
+        else if(msg.type==='conflict'){
+          // A newer broadcast may already have superseded this request.
+          if(msg.requestId && sync.pending?.requestId!==msg.requestId)return;
+          if(sync.storeId===msg.storeId && msg.revision<sync.revision)return;
+          conflict(msg);
+        }
         else if(msg.type==='error'){
+          if(msg.requestId && sync.pending?.requestId!==msg.requestId)return;
           sync.pending=null;sync.dirty=true;persistLocal();setSyncStatus('Sync error',true);toast(msg.error||'Shared board rejected this draft');
         }else if(msg.type==='cursor_move'){
           const ag=state.doc.agents.find(a=>a.id===msg.agentId);
@@ -918,7 +949,7 @@ document.getElementById('menu-use-shared').addEventListener('click',()=>{
 });
 document.getElementById('menu-publish-draft').addEventListener('click',()=>{
   if(sync.conflict&&sync.ready&&!busyEditing()&&confirm('Replace the shared board with this local draft? Other clients will see the replacement.')){
-    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.conflict=null;save();
+    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.baseDoc=structuredClone(sync.conflict.doc);sync.conflict=null;save();
   }hideMenu();
 });
 
@@ -1028,13 +1059,13 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => {
 
 // Public Browser Agent API (`window.ZeltraAI`)
 window.ZeltraAI = {
-  version: '0.1.0',
+  version: '0.2-preview',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, node, opts); save(); updateUI(); requestRender(); return n.id; },
   proposeAddEdge: (edge, opts) => { const e = proposeAddEdge(state.doc, edge, opts); save(); updateUI(); requestRender(); return e.id; },
-  resolveDiff: (id, decision) => { const ok = resolveItemDiff(state.doc, id, decision); save(); updateUI(); requestRender(); return ok; },
-  resolveAll: (decision) => { const n = resolveAllDiffs(state.doc, decision); save(); updateUI(); requestRender(); return n; },
+  resolveDiff: () => { throw new Error('Human review required in the Zeltra UI'); },
+  resolveAll: () => { throw new Error('Human review required in the Zeltra UI'); },
   moveCursor: (agentId, x, y) => {
     const ag = state.doc.agents.find((a) => a.id === agentId);
     if (ag) { ag.cursor = { x, y, active: true }; requestRender(); }
@@ -1055,7 +1086,7 @@ function init() {
     const legacy=saved?null:JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
     const res=validateDocument(saved?.doc||legacy);
     if(res.ok){
-      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.dirty=saved?saved.dirty===true:true;
+      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.baseDoc=validateDocument(saved?.baseDoc).ok?saved.baseDoc:null;sync.dirty=saved?saved.dirty===true:true;
     }
   } catch {}
   updateUI();

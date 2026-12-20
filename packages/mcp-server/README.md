@@ -91,7 +91,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 | `get_circled_context` | Return pending **Circle-to-Edit** spatial prompts and enclosed target nodes |
 | `propose_diagram_diff` | Propose adding, editing, or deleting nodes & edges as **green / amber / red** visual diffs with `reason` |
 | `move_agent_cursor` | Broadcast live named AI cursor positions (`Planner`, `Architect`, `Reviewer`) over WebSocket |
-| `resolve_diff` | Accept or reject a single change or all pending diffs |
+| `resolve_diff` | Human review required; decisions are made in the browser UI. |
 | `export_board` | Export the board as `.zeltra.json` or crisp vector **SVG** |
 
 ---

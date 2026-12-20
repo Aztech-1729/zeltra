@@ -1,0 +1,64 @@
+{
+  "name": "zeltra-local",
+  "displayName": "Zeltra Local",
+  "description": "Open a local Zeltra board and snapshot your workspace architecture.",
+  "version": "0.1.0",
+  "publisher": "aztech-1729",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.cjs",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Only Open Board is available until the workspace is trusted."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "zeltra.openBoard",
+        "title": "Zeltra: Open Local Board"
+      },
+      {
+        "command": "zeltra.architecture",
+        "title": "Zeltra: Generate Workspace Architecture"
+      },
+      {
+        "command": "zeltra.saveBoard",
+        "title": "Zeltra: Save Board Snapshot"
+      },
+      {
+        "command": "zeltra.commitBoard",
+        "title": "Zeltra: Commit Board Snapshot"
+      }
+    ],
+    "configuration": {
+      "title": "Zeltra",
+      "properties": {
+        "zeltra.port": {
+          "type": "integer",
+          "default": 4477,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Local Zeltra bridge port"
+        },
+        "zeltra.cliPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to zeltra-mcp.js (installed or source checkout). Required for Git commands."
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aztech-1729/zeltra.git"
+  },
+  "license": "MIT"
+}

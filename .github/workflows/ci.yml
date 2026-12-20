@@ -29,8 +29,8 @@ jobs:
       - name: Run schema & engine unit tests
         run: npm test
 
-      - name: Verify standalone npm package contents
-        run: npm run pack:mcp
+      - name: Verify installed standalone npm package
+        run: npm run test:packed
       - name: Verify MCP server stdio JSON-RPC handshake
         shell: bash
         run: |
@@ -54,3 +54,20 @@ jobs:
           '
         env:
           ZELTRA_PORT: "0"
+
+  browser:
+    # Pin a supported distro for the pinned Playwright version.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test tooling (development only)
+        run: npm install --no-save --package-lock=false --ignore-scripts @playwright/test@1.57.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser synchronization and recovery
+        run: npx playwright test tests/browser.spec.js --workers=1
+      - name: Check VS Code extension syntax
+        run: node --check extensions/vscode/extension.cjs

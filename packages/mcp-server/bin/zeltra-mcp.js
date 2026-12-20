@@ -3,11 +3,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
+import { runGitCommand } from './git.js';
+import { repositoryArchitecture } from './architecture.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
+const VERSION = JSON.parse(fs.readFileSync(path.join(pkgRoot,'package.json'),'utf8')).version;
 const vendorRoot = path.join(pkgRoot, 'vendor');
 const isBundled = fs.existsSync(path.join(vendorRoot, 'engine/index.js'));
 const PACKAGES_ROOT = isBundled ? vendorRoot : path.resolve(pkgRoot, '..');
@@ -16,7 +20,7 @@ const SERVE_MODE = process.argv.includes('--serve');
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error('Invalid ZELTRA_PORT');
 const engineMod = await import(isBundled ? '../vendor/engine/index.js' : '../../engine/index.js');
 const schemaMod = await import(isBundled ? '../vendor/schema/index.js' : '../../schema/index.js');
-const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode, resolveAllDiffs, resolveItemDiff} = engineMod;
+const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;
 
 // MCP Tool Definitions
 const TOOLS = [
@@ -61,7 +65,7 @@ const TOOLS = [
   },
   {
     name: 'resolve_diff',
-    description: 'Accept or reject a specific diff id or all pending diffs.',
+    description: 'Review status only. Acceptance and rejection require a human in the Zeltra board UI.',
     inputSchema: {
       type: 'object',
       required: ['decision'],
@@ -98,6 +102,13 @@ function handleToolCall(doc, name, args = {}) {
   }
   if (name === 'propose_diagram_diff') {
     for (const key of ['addNodes','editNodes','deleteNodeIds','addEdges']) if (args[key] !== undefined && (!Array.isArray(args[key]) || args[key].length > 1000)) throw new Error('Invalid proposal array: '+key);
+    // An agent may not cancel, modify or resolve another outstanding proposal.
+    // Humans must review pending changes before a later proposal edits them.
+    for (const id of [...(args.editNodes||[]).map(n=>n.id), ...(args.deleteNodeIds||[])]) {
+      const existing=doc.nodes.find(n=>n.id===id);
+      if (!existing) throw new Error('Unknown node: '+id);
+      if(existing.diff?.state!=='committed') throw new Error('Human review required before changing pending item: '+id);
+    }
     const opts = {
       agentId: args.agentId || 'agt_arch',
       reason: args.reason || 'Proposed by AI agent',
@@ -117,11 +128,7 @@ function handleToolCall(doc, name, args = {}) {
     return JSON.stringify({ ok: true });
   }
   if (name === 'resolve_diff') {
-    if (!['accept','reject'].includes(args.decision)) throw new Error('Invalid decision');
-    const count = args.all
-      ? resolveAllDiffs(doc, args.decision)
-      : resolveItemDiff(doc, args.targetId, args.decision) ? 1 : 0;
-    return JSON.stringify({ ok: true, resolved: count });
+    throw new Error('Human review required: approve or reject changes in the Zeltra board UI.');
   }
   if (name === 'export_board') {
     if (args.format === 'svg') return exportToSVG(doc, { isDark: true });
@@ -144,12 +151,46 @@ async function connect() {
     let last;
     for (let i=0;i<20;i++) {
       try { session=await discoverBridge(PORT); return; }
-      catch (e) { last=e; await new Promise(r=>setTimeout(r,100)); }
+      catch (e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; last=e; await new Promise(r=>setTimeout(r,100)); }
     }
     throw new Error('Port '+PORT+' is occupied by an unavailable or incompatible bridge: '+last?.message);
   }
 }
-await connect();
+// A normal stdio client does not own the long-lived bridge. Start a detached
+// child if needed, then rediscover it before every tool request. A port-zero
+// smoke/test instance remains in-process and is closed on EOF.
+async function ensureSession() {
+  if (PORT===0) { if (!session) await connect(); return session; }
+  try { return await discoverBridge(PORT); } catch(e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; }
+  const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--serve'],{
+    detached:true,stdio:'ignore',windowsHide:true,env:process.env
+  });
+  let spawnError;
+  child.on('error',e=>{spawnError=e;});child.unref();
+  for(let i=0;i<50;i++){
+    if(spawnError)throw spawnError;
+    try { return await discoverBridge(PORT); }
+    catch(e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; await new Promise(r=>setTimeout(r,100)); }
+  }
+  throw new Error('Unable to start or discover Zeltra. Check the port and state file; run --serve to see startup errors.');
+}
+const gitIndex=process.argv.indexOf('--git');
+if(gitIndex>=0){
+  try{
+    const result=await runGitCommand(process.argv.slice(gitIndex+1),{
+      validateDocument:schemaMod.validateDocument,mergeBoards:engineMod.mergeBoards,
+      architecture:root=>repositoryArchitecture(root,schemaMod),
+      getBoard:async()=>{
+        const s=await ensureSession();
+        if(bridge)return JSON.parse(bridge.call('get_board'));
+        const r=await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token},signal:AbortSignal.timeout(5000)});
+        if(!r.ok)throw Error('Cannot read shared board');return (await r.json()).doc;
+      }
+    });process.exitCode=result;
+  }catch(err){console.error(err.message);process.exitCode=1;}
+  bridge?.close();
+}else {
+if(SERVE_MODE || PORT===0) await connect();
 if (SERVE_MODE) {
   console.log('Zeltra '+(bridge?'listening':'already running')+' at http://127.0.0.1:'+session.port);
 } else {
@@ -158,7 +199,9 @@ if (SERVE_MODE) {
   const fail=(id,code,message)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,error:{code,message}})+'\n');
   let queue=Promise.resolve();
   async function tool(name,args) {
+    if(name==='resolve_diff')throw new Error('Human review required in Zeltra UI');
     if (bridge) return bridge.call(name,args);
+    session=await ensureSession();
     // Do not retry unknown-outcome writes; the caller can inspect get_board.
     const response=await fetch('http://127.0.0.1:'+session.port+'/api/tool',{
       method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.token},
@@ -176,7 +219,7 @@ if (SERVE_MODE) {
       const {id,method,params}=msg;
       if (id===undefined) return;
       try {
-        if (method==='initialize') reply(id,{protocolVersion:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:'0.1.0'},capabilities:{tools:{}}});
+        if (method==='initialize') reply(id,{protocolVersion:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}}});
         else if (method==='ping') reply(id,{});
         else if (method==='tools/list') reply(id,{tools:TOOLS});
         else if (method==='tools/call') {
@@ -188,4 +231,6 @@ if (SERVE_MODE) {
     }).catch(err=>console.error(err.message));
   });
   rl.on('close',()=>{queue.finally(()=>{bridge?.close();});});
+}
+
 }

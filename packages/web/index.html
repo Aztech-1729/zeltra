@@ -40,7 +40,7 @@
     <button type="button" class="menu-item" id="menu-draft">Download Local Recovery Draft</button>
     <button type="button" class="menu-item" id="menu-use-shared" hidden>Use Shared Board (discard local draft)</button>
     <button type="button" class="menu-item" id="menu-publish-draft" hidden>Replace Shared Board With Local Draft</button>
-    <button type="button" class="menu-item" id="menu-import">Import .zeltra.json…</button>
+    <button type="button" class="menu-item" id="menu-import">Import Zeltra / Mermaid / Excalidraw…</button>
     <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal">Export Board…</button>
     <div class="menu-sep"></div>
     <button type="button" class="menu-item" id="menu-toggle-grid">Toggle Dot Grid</button>
@@ -50,7 +50,7 @@
     <button type="button" class="menu-item" data-choreo="ai-pipeline">Choreo: AI Pipeline</button>
     <button type="button" class="menu-item" data-choreo="pr-sprint">Choreo: PR #42 Sprint</button>
   </div>
-  <input type="file" id="import-input" accept=".json,.zeltra.json" hidden />
+  <input type="file" id="import-input" accept=".json,.zeltra.json,.mmd,.mermaid,.excalidraw" hidden />
 
   <!-- Top Center: Drawing Toolbar -->
   <div class="top-center">
@@ -242,6 +242,8 @@
       <button type="button" id="exp-png" class="btn">PNG (2× HD)</button>
       <button type="button" id="exp-svg" class="btn">Vector SVG</button>
       <button type="button" id="exp-webm" class="btn">Replay Video</button>
+      <button type="button" id="exp-mermaid" class="btn">Mermaid</button>
+      <button type="button" id="exp-excalidraw" class="btn">Excalidraw</button>
     </div>
   </dialog>
 </body>

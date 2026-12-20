@@ -16,7 +16,7 @@ for (const dir of ['schema', 'engine', 'web']) {
   const dst = path.join(vendorRoot, dir);
   fs.cpSync(src, dst, {
     recursive: true,
-    filter: (p) => !p.endsWith('test.js') && !p.includes('node_modules'),
+    filter: (p) => !/(?:^|[\\/])(?:test|.*\.test)\.js$/.test(p) && !p.includes('node_modules'),
   });
 }
 
