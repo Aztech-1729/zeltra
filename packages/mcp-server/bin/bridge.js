@@ -1,0 +1,208 @@
+// Single-owner, loopback-only board server. No external runtime dependencies.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const MAX_BYTES = 8 * 1024 * 1024;
+const MAGIC='zeltra-bridge-v1';
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
+const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const validCursor=m=>typeof m.agentId==='string'&&[m.x,m.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6);
+
+export function encodeFrame(payload,opcode=1) {
+  const data=Buffer.isBuffer(payload)?payload:Buffer.from(payload);
+  const n=data.length;
+  const header=Buffer.alloc(n<126?2:n<=65535?4:10);
+  header[0]=0x80|opcode;
+  if(n<126)header[1]=n;
+  else if(n<=65535){header[1]=126;header.writeUInt16BE(n,2);}
+  else{header[1]=127;header.writeBigUInt64BE(BigInt(n),2);}
+  return Buffer.concat([header,data]);
+}
+
+// A decoder owns its TCP remainder and fragmented-message state per connection.
+export function createFrameDecoder(onMessage,onControl,maxBytes=MAX_BYTES) {
+  let buffer=Buffer.alloc(0), fragments=[], total=0, fragmented=false;
+  const utf8=new TextDecoder('utf-8',{fatal:true});
+  const finish=data=>{let str;try{str=utf8.decode(data);}catch{throw fail('Invalid UTF-8');}onMessage(str);};
+  return chunk=>{
+    if(buffer.length+chunk.length>maxBytes+65536)throw fail('Frame buffer too large');
+    buffer=Buffer.concat([buffer,chunk]);
+    let offset=0;
+    while(buffer.length-offset>=2){
+      const first=buffer[offset],second=buffer[offset+1],fin=Boolean(first&128),op=first&15,control=op>=8;
+      if((first&112)||!(second&128)||![0,1,8,9,10].includes(op))throw fail('Invalid WebSocket frame');
+      let n=second&127, p=offset+2;
+      if(n===126){if(buffer.length-p<2)break;n=buffer.readUInt16BE(p);p+=2;if(n<126)throw fail('Noncanonical length');}
+      else if(n===127){if(buffer.length-p<8)break;const big=buffer.readBigUInt64BE(p);p+=8;if(big<65536n||big>BigInt(maxBytes))throw fail('Frame too large');n=Number(big);}
+      if(n>maxBytes||(control&&(!fin||n>125)))throw fail('Invalid frame length');
+      if(buffer.length-p<4+n)break;
+      const mask=buffer.subarray(p,p+4);p+=4;
+      const data=Buffer.from(buffer.subarray(p,p+n));
+      for(let i=0;i<n;i++)data[i]^=mask[i%4];
+      offset=p+n;
+      if(control){onControl(op,data);if(op===8){buffer=Buffer.alloc(0);return;}continue;}
+      if(op===1){if(fragmented)throw fail('Unexpected text frame');if(fin){finish(data);continue;}fragmented=true;}
+      else if(!fragmented)throw fail('Unexpected continuation');
+      fragments.push(data);total+=n;
+      if(total>maxBytes||fragments.length>4096)throw fail('Fragmented message too large');
+      if(fin){finish(Buffer.concat(fragments,total));fragments=[];total=0;fragmented=false;}
+    }
+    buffer=Buffer.from(buffer.subarray(offset));
+  };
+}
+
+function defaultFile(port){return port===0?':memory:':path.join(os.homedir(),'.zeltra','board-'+port+'.json');}
+function createStore(file,makeDocument,validate){
+  const normalized=doc=>{const r=validate(doc);if(!r.ok)throw fail(r.errors.join('; ').slice(0,1000));return r.document;};
+  let state={storeId:crypto.randomUUID(),revision:0,doc:normalized(makeDocument())};
+  if(file!==':memory:'&&fs.existsSync(file)){
+    const saved=safeJson(fs.readFileSync(file,'utf8'));
+    if(typeof saved.storeId!=='string'||!Number.isSafeInteger(saved.revision)||saved.revision<0)throw Error('Invalid board state file; restore it before starting Zeltra');
+    state={storeId:saved.storeId,revision:saved.revision,doc:normalized(saved.doc)};
+  }
+  function persist(next){
+    const content=JSON.stringify(next);
+    if(Buffer.byteLength(content)>MAX_BYTES-4096)throw fail('Board exceeds size limit',413);
+    if(file!==':memory:'){
+      const dir=path.dirname(path.resolve(file));fs.mkdirSync(dir,{recursive:true,mode:0o700});
+      const tmp=path.join(dir,'.zeltra-'+crypto.randomUUID()+'.tmp');
+      try{fs.writeFileSync(tmp,content,{mode:0o600,flag:'wx',flush:true});fs.renameSync(tmp,path.resolve(file));}
+      finally{try{fs.unlinkSync(tmp);}catch{}}
+    }
+  }
+  persist(state);
+  return {
+    get:()=>state,
+    replace(doc,revision,storeId){
+      if(revision!==state.revision||storeId!==state.storeId)throw fail('Board revision conflict',409);
+      const next={storeId:state.storeId,revision:state.revision+1,doc:normalized(doc)};
+      persist(next);state=next;return state;
+    }
+  };
+}
+
+export async function discoverBridge(port){
+  const r=await fetch('http://127.0.0.1:'+port+'/api/session',{signal:AbortSignal.timeout(1500)});
+  if(!r.ok)throw Error('Session unavailable');
+  const s=await r.json();
+  if(s.service!==MAGIC||typeof s.token!=='string'||s.port!==port)throw Error('Unrecognized bridge');
+  return s;
+}
+
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile}){
+  const token=crypto.randomBytes(32).toString('hex'), clients=new Set();
+  let store,session;
+  const rootReal=fs.realpathSync(root);
+  function allowed(req){
+    const host=req.headers.host;
+    return (host==='127.0.0.1:'+session.port||host==='localhost:'+session.port)
+      && (!req.headers.origin||req.headers.origin==='http://'+host)
+      && !['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
+  }
+  const authorized=req=>same(req.headers.authorization,'Bearer '+token);
+  const json=(res,status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
+  function send(socket,obj){
+    if(socket.destroyed)return;
+    const payload=JSON.stringify(obj);
+    if(socket.writableLength>MAX_BYTES*2||Buffer.byteLength(payload)>MAX_BYTES){socket.destroy();return;}
+    socket.write(encodeFrame(payload));
+  }
+  const snapshot=(extra={})=>({type:'doc_update',...store.get(),...extra});
+  function broadcast(obj){for(const s of clients)send(s,obj);}
+  function call(name,args={}){
+    if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
+    const current=store.get(),doc=structuredClone(current.doc);
+    const text=runTool(doc,name,args);
+    if(name==='move_agent_cursor'){
+      broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
+    }else if(['propose_diagram_diff','resolve_diff'].includes(name)){
+      store.replace(doc,current.revision,current.storeId);broadcast(snapshot());
+    }
+    return text;
+  }
+  async function readBody(req){
+    const parts=[];let n=0;
+    for await(const chunk of req){n+=chunk.length;if(n>MAX_BYTES)throw fail('Request too large',413);parts.push(chunk);}
+    return safeJson(Buffer.concat(parts).toString('utf8'));
+  }
+  const server=http.createServer(async(req,res)=>{
+    try{
+      if(!session||!allowed(req))return json(res,403,{error:'Forbidden host or origin'});
+      const url=new URL(req.url,'http://'+req.headers.host);
+      if(url.pathname==='/api/session'&&req.method==='GET')return json(res,200,session);
+      if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
+      if(url.pathname==='/api/board'&&req.method==='GET'){
+        if(!authorized(req))return json(res,401,{error:'Unauthorized'});
+        return json(res,200,store.get());
+      }
+      if(url.pathname==='/api/tool'&&req.method==='POST'){
+        if(!authorized(req))return json(res,401,{error:'Unauthorized'});
+        const body=await readBody(req);
+        return json(res,200,{text:call(body.name,body.args)});
+      }
+      if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Method not allowed'});
+      const clean=decodeURIComponent(url.pathname);
+      const relative=clean==='/'?'web/index.html':clean.startsWith('/packages/')?clean.slice(10):/^\/(engine|schema)\//.test(clean)?clean.slice(1):'web'+clean;
+      const parts=relative.split('/');
+      if(!['web','engine','schema'].includes(parts[0])||parts.some(p=>!p||p==='..'||p.startsWith('.')||p.includes('\\')))return json(res,403,{error:'Forbidden path'});
+      let real;
+      try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
+      const within=path.relative(rootReal,real);
+      if(within.startsWith('..')||path.isAbsolute(within)||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
+      const type=mime[path.extname(real).toLowerCase()];
+      if(!type)return json(res,404,{error:'Not found'});
+      res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+        'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:"+session.port+" ws://localhost:"+session.port+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
+      if(req.method==='HEAD')return res.end();
+      fs.createReadStream(real).on('error',()=>res.destroy()).pipe(res);
+    }catch(err){if(!res.headersSent)json(res,err.status||400,{error:err.message});else res.destroy();}
+  });
+  server.requestTimeout=15000;
+  server.on('upgrade',(req,socket,head)=>{
+    try{
+      const url=new URL(req.url,'http://'+req.headers.host);
+      const key=req.headers['sec-websocket-key'];
+      if(!session||!allowed(req)||req.method!=='GET'||url.pathname!=='/ws'||!same(url.searchParams.get('token'),token)||req.headers['sec-websocket-version']!=='13'||req.headers.upgrade?.toLowerCase()!=='websocket'||!String(req.headers.connection).toLowerCase().split(',').map(s=>s.trim()).includes('upgrade')||typeof key!=='string'||Buffer.from(key,'base64').length!==16||clients.size>=64){
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;
+      }
+      const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+      socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
+      clients.add(socket);socket.setNoDelay(true);send(socket,snapshot());
+      const decoder=createFrameDecoder(raw=>{
+        let msg;
+        try{
+          msg=safeJson(raw);
+          if(msg.type==='doc_update'){
+            store.replace(msg.doc,msg.revision,msg.storeId);
+            broadcast(snapshot({requestId:msg.requestId,clientId:msg.clientId}));
+          }else if(msg.type==='cursor_move'&&validCursor(msg)&&store.get().doc.agents.some(a=>a.id===msg.agentId)){
+            broadcast({type:'cursor_move',agentId:msg.agentId,x:msg.x,y:msg.y});
+          }else throw fail('Unsupported bridge message');
+        }catch(err){send(socket,{type:err.status===409?'conflict':'error',error:err.message,requestId:msg?.requestId,...(err.status===409?store.get():{})});}
+      },(op,data)=>{
+        if(op===9)socket.write(encodeFrame(data,10));
+        if(op===8)socket.end(encodeFrame(data,8));
+      });
+      const feed=chunk=>{try{decoder(chunk);}catch{socket.end(encodeFrame(Buffer.from([3,234]),8));}};
+      socket.on('data',feed);socket.on('close',()=>clients.delete(socket));socket.on('error',()=>{clients.delete(socket);socket.destroy();});
+      if(head.length)feed(head);
+    }catch{socket.destroy();}
+  });
+  return {
+    async start(){
+      await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
+      try{
+        session={service:MAGIC,port:server.address().port,token};
+        store=createStore(stateFile||defaultFile(port),makeDocument,validate);
+        return session;
+      }catch(err){server.close();throw err;}
+    },
+    call,
+    close(){for(const s of clients)s.destroy();server.closeAllConnections();server.close();}
+  };
+}
