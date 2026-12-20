@@ -1,3 +1,8 @@
+import {createBridge} from '../packages/mcp-server/bin/bridge.js';
+import {validateDocument} from '../packages/schema/index.js';
+import {buildShowcaseDocument} from '../packages/engine/index.js';
+import {fileURLToPath} from 'node:url';
+
 import {assistantIntro} from '../packages/components/professional-fixture.js';
 import {test,expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
@@ -328,4 +333,71 @@ test('live project plan syncs directly on canvas with dependency checks and Plan
     await p.screenshot({path:testInfo.outputPath('canvas-live-plan.png')});
     expect(errors).toEqual([]);
   }finally{await context.close();}
+});
+
+// Live cursor presence stress coverage; run in the existing browser CI job.
+const cursorStressRoot=fileURLToPath(new URL('../packages',import.meta.url));
+for(const count of [8,32,64])test('cursor lifecycle stress: '+count+' agents',async({browser},info)=>{
+  test.setTimeout(100000);
+  const bridge=createBridge({port:0,root:cursorStressRoot,stateFile:':memory:',makeDocument:buildShowcaseDocument,validate:validateDocument,runTool:()=>{throw Error('unexpected tool');}});
+  const c1=await browser.newContext(),c2=await browser.newContext();
+  const errors=[];
+  try{
+    const s=await bridge.start(),url='http://127.0.0.1:'+s.port;
+    const p=await c1.newPage(),q=await c2.newPage();
+    for(const page of [p,q])page.on('pageerror',e=>errors.push(e.message));
+    const live=page=>expect(page.locator('#mcp-text')).toHaveText('MCP Live',{timeout:20000});
+    const presence=page=>page.evaluate(()=>window.ZeltraAI.getLiveCursors());
+    const size=async(page,n)=>{
+      await expect.poll(async()=> (await presence(page)).length).toBe(n);
+      await expect(page.locator('#drawer-toggle span:last-child')).toHaveText(n===1?'1 AI Agent Live':n+' AI Agents Live');
+    };
+    const board=()=>fetch(url+'/api/board',{headers:{Authorization:'Bearer '+s.token}}).then(r=>r.json());
+    const before=await board();
+    const ids=Array.from({length:count},(_,i)=>'stress-'+i);
+    const move=(id,i,extra={})=>bridge.call('move_agent_cursor',{agentId:id,x:i*17-200,y:i*9-100,role:'Agent '+i,color:'#0ea5e9',...extra});
+    await p.goto(url);await live(p);await size(p,0);
+    const browserBefore=await p.evaluate(()=>window.ZeltraAI.getBoard());
+    for(let i=0;i<count;i++)move(ids[i],i);
+    await size(p,count);
+    await q.goto(url);await live(q);await size(q,count);
+    const t0=Date.now();
+    for(let round=0;round<8;round++){
+      for(let i=0;i<count;i++)move(ids[i],i+round,{label:'round '+round});
+      await sleep(35);
+    }
+    for(const page of [p,q])await expect.poll(async()=> (await presence(page)).filter(c=>c.label==='round 7').length).toBe(count);
+    const burstMs=Date.now()-t0;
+    expect((await presence(p)).every(c=>c.trailLength<=36)).toBe(true);
+    await p.screenshot({path:info.outputPath('cursor-stress-'+count+'.png')});
+    if(count===64){
+      move(ids[0],0);move('overflow-agent',1);
+      await expect.poll(async()=> (await presence(p)).some(c=>c.agentId==='overflow-agent')).toBe(true);
+      await size(p,64);await size(q,64);
+      expect((await presence(p)).some(c=>c.agentId===ids[1])).toBe(false);
+      expect((await presence(p)).map(c=>c.agentId).sort()).toEqual((await presence(q)).map(c=>c.agentId).sort());
+    }
+    // Live movement while historical playback is running must not change the board.
+    await p.evaluate(()=>window.ZeltraAI.replay());
+    move(ids[count-1],100,{label:'during replay'});
+    await expect.poll(async()=> (await presence(p)).some(c=>c.label==='during replay')).toBe(true);
+    expect(await p.evaluate(()=>window.ZeltraAI.getBoard())).toEqual(browserBefore);
+    // An actual offline/reconnect while dismissal happens.
+    await c2.setOffline(true);
+    for(const c of await presence(p))move(c.agentId,0,{active:false});
+    await size(p,0);
+    await c2.setOffline(false);
+    await q.reload();await live(q);await size(q,0);
+    for(let i=0;i<count;i++)move(ids[i],i);
+    await size(p,count);await size(q,count);
+    // Real server and browser TTL, without mocked timers.
+    const expiryStart=Date.now();
+    await expect.poll(async()=> (await presence(p)).length,{timeout:40000,intervals:[500,1000]}).toBe(0);
+    await size(p,0);await size(q,0);
+    const expiryMs=Date.now()-expiryStart;
+    expect(await board()).toEqual(before);
+    expect(await p.evaluate(()=>window.ZeltraAI.getBoard())).toEqual(browserBefore);
+    expect(errors).toEqual([]);
+    console.log(JSON.stringify({agents:count,movementEvents:count*8,burstMs,expiryMs,remaining:0,pageErrors:errors.length,boardUnchanged:true}));
+  }finally{await c1.close();await c2.close();bridge.close();}
 });
