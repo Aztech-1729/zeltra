@@ -71,3 +71,10 @@ jobs:
         run: npx playwright test tests/browser.spec.js --workers=1
       - name: Check VS Code extension syntax
         run: node --check extensions/vscode/extension.cjs
+      - name: Save Studio browser screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeltra-studio-browser
+          path: test-results/**/zeltra-studio.png
+          if-no-files-found: ignore

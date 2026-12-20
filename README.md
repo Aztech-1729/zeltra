@@ -114,6 +114,88 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `move_agent_cursor` | Stream live named cursor positions over WebSocket |
 | `resolve_diff` | Compatibility stub; decisions require human review in the UI |
 | `export_board` | Export `.zeltra.json` or SVG vector markup |
+| `search_components` | Search installed components by name, category, or pack. |
+| `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
+| `get_component` | Read a portable component snapshot, style, ports and provenance. |
+| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `propose_diagram` | Propose a complete graph or starter template for human review. |
+| `auto_layout` | Preview or propose layered layout changes. |
+| `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
+| `suggest_components` | Suggest matching installed components without guessing unknown brands. |
+| `search_templates` | Find editable starter diagrams. |
+
+
+## Universal Component Engine & Studio (v0.3 preview)
+
+Open the Component Library from the left rail or press `/`. Search by name, choose a category or pack, click/drag a component onto the canvas, or Shift-click to apply it to a selected node. Smart styling matches recognized labels. The Templates tab inserts editable native diagrams; Layout arranges the selected graph. Brand cards are native Canvas elements, not external images: their safe static vector snapshot is saved in `.zeltra.json` and included in SVG and raster exports. Export asset credits alongside redistributed diagrams.
+
+The bundled catalog contains 196 curated semantic components sourced from pinned Iconify and Lobe artwork (see [third-party notices](packages/components/THIRD_PARTY_NOTICES.md) if present, and bundled license files). Optional collections are installed explicitly; the editor and installed components work offline afterward. The upstream manifest indexes 296 Iconify collections plus Lobe AI icons. Catalog availability is not an assertion that every upstream graphic is safe or licensed for redistribution.
+
+### Install asset packs from this checkout
+
+```sh
+npm run assets -- list
+npm run assets -- install technology
+npm run assets -- install ai
+npm run assets -- install cloud
+npm run assets -- install engineering
+npm run assets -- install universal
+npm run assets -- install all
+npm run assets -- update
+npm run assets -- remove tabler
+npm run assets -- import ./licensed-svg-folder my-company-icons MIT
+```
+
+Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab shows local install commands and availability. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
+
+### Agent workflow
+
+1. Read the board, then use `resolve_components` or `search_components`. Use returned stable IDs and ask for clarification for ambiguous brands.
+2. Submit a graph using `propose_diagram`. For a known template, pass `template` with a returned template ID.
+3. Inspect the board with `validate_diagram`; use `auto_layout` for a preview or apply a reviewable proposal.
+4. The human accepts/rejects in the UI. Existing review and replay behavior is preserved.
+
+Example arguments to `propose_diagram`:
+
+```json
+{
+  "nodes": [
+    {
+      "id": "api",
+      "component": "FastAPI",
+      "label": "Order API"
+    },
+    {
+      "id": "db",
+      "component": "MongoDB",
+      "label": "Orders"
+    },
+    {
+      "id": "cache",
+      "component": "Redis",
+      "label": "Session cache"
+    }
+  ],
+  "edges": [
+    {
+      "from": "api",
+      "to": "db",
+      "label": "Read/write"
+    },
+    {
+      "from": "api",
+      "to": "cache",
+      "label": "Cache"
+    }
+  ],
+  "direction": "LR",
+  "reason": "Design order-service data flow"
+}
+```
+
+The dependency-free layout uses layers and deterministic placement (including cycles); it is not ELK or a full obstacle-avoiding router. Twelve starter diagrams cover common workflows, not full UML/BPMN execution or all proprietary stencil formats. Mermaid/Excalidraw interchange remains lossy for semantic branding; use native JSON for complete fidelity. For security, imported SVG is parsed through a restricted static vector grammar; scripts, external resources, event handlers, gradients and other unsupported constructs are not executed.
+
+**Upgrade note:** stop any existing bridge v2 owner before running this preview, which uses bridge protocol v3. Existing native boards remain readable. Preview UI does not imply a published v0.3 release.
 
 ### Reusable Agent Skill (`SKILL.md`)
 Copy [`skills/zeltra/SKILL.md`](skills/zeltra/SKILL.md) into any Agent Skills-compatible directory:
@@ -222,4 +304,4 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 
 `npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
 
-**Upgrade note:** the v0.2 preview uses bridge protocol v2. Stop any existing v0.1.x owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
+**Upgrade note:** this preview uses bridge protocol v3. Stop any existing v0.1.x/v0.2.x owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.

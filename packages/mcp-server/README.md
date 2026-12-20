@@ -83,7 +83,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 
 ---
 
-## Available MCP Tools (6 Tools)
+## Available MCP Tools (15 Tools)
 
 | Tool | Description |
 | :--- | :--- |
@@ -93,6 +93,15 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 | `move_agent_cursor` | Broadcast live named AI cursor positions (`Planner`, `Architect`, `Reviewer`) over WebSocket |
 | `resolve_diff` | Human review required; decisions are made in the browser UI. |
 | `export_board` | Export the board as `.zeltra.json` or crisp vector **SVG** |
+| `search_components` | Search installed components by name, category, or pack. |
+| `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
+| `get_component` | Read a portable component snapshot, style, ports and provenance. |
+| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `propose_diagram` | Propose a complete graph or starter template for human review. |
+| `auto_layout` | Preview or propose layered layout changes. |
+| `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
+| `suggest_components` | Suggest matching installed components without guessing unknown brands. |
+| `search_templates` | Find editable starter diagrams. |
 
 ---
 
@@ -100,7 +109,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 - Full **`.zeltra.json` v1.0** schema & validator (`vendor/schema`)
 - From-scratch **Canvas 2D engine** with rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
 - Full-screen **Zeltra Web UI v0.2** with dark/light modes, **right-click context menu**, **copy/cut/paste**, **images**, **15 tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
-- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v2)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
+- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v3)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
 
 ---
 
@@ -111,3 +120,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 
 ## License
 MIT © [Aztech-1729](https://github.com/Aztech-1729)
+
+## Universal Component Engine
+
+196 curated components, local SVG/JSON imports, optional version-pinned asset packs, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list`, `--assets install technology`, `--assets install ai`, or `--assets install all` to inspect and explicitly download eligible packs. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
