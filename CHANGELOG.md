@@ -2,6 +2,14 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.1.1] — 2026-12-20
+
+### Changed
+- Replaced all static README images with **3 live animated GIF demos** (`demo-live-agents.gif`, `demo-visual-diff.gif`, `demo-circle-replay.gif`).
+- Added real **AI Agent brand logo badges** (Claude Code, OpenAI/Codex, Gemini CLI, Cursor, Windsurf, Ollama, MCP) to both the GitHub README and `zeltra-mcp` npm homepage.
+- Upgraded `packages/mcp-server/README.md` with absolute raw GitHub URLs so logo and animated GIFs render directly on `npmjs.com/package/zeltra-mcp`.
+- Added zero-secret GitHub Packages publish workflow (`@aztech-1729/zeltra-mcp`).
+
 ## [0.1.0] — 2026-12-20
 
 ### Added

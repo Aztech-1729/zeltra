@@ -10,12 +10,24 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/v/zeltra-mcp?color=cb3837&label=npm" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/v/zeltra-mcp?color=cb3837&label=npm&logo=npm" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/dt/zeltra-mcp?color=06b6d4&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml"><img src="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
   <a href="https://github.com/Aztech-1729/zeltra/releases/tag/v0.1.0"><img src="https://img.shields.io/github/v/release/Aztech-1729/zeltra?color=6366f1" alt="GitHub release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/schema-.zeltra.json%20v1.0-06b6d4.svg" alt=".zeltra.json v1.0" />
   <img src="https://img.shields.io/badge/dependencies-0-10b981.svg" alt="Zero dependencies" />
+</p>
+
+<p align="center"><strong>Works seamlessly with your favorite AI agents &amp; IDEs</strong></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Claude_Code-D97757?style=for-the-badge&logo=anthropic&logoColor=white" alt="Claude Code" />
+  <img src="https://img.shields.io/badge/ChatGPT_%2F_Codex-000000?style=for-the-badge&logo=openai&logoColor=white" alt="OpenAI Codex" />
+  <img src="https://img.shields.io/badge/Gemini_CLI-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini CLI" />
+  <img src="https://img.shields.io/badge/Cursor-111827?style=for-the-badge&logo=cursor&logoColor=white" alt="Cursor" />
+  <img src="https://img.shields.io/badge/Windsurf-0EA5E9?style=for-the-badge&logo=codeium&logoColor=white" alt="Windsurf" />
+  <img src="https://img.shields.io/badge/Ollama_Local-1F2937?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama" />
+  <img src="https://img.shields.io/badge/MCP_Protocol-6366F1?style=for-the-badge&logo=modelcontextprotocol&logoColor=white" alt="Model Context Protocol" />
 </p>
 
 ---
@@ -26,22 +38,30 @@ Existing AI whiteboard tools split into two broken halves:
 - **Static MCP diagram tools** dump dead JSON onto a canvas — no live presence, no review diffs, no replay.
 - **Screen-overlay agents** draw temporary pixels that vanish — they can't be edited, versioned, or exported cleanly.
 
-**Zeltra unifies both** in a single zero-dependency, MIT-licensed architecture:
+**Zeltra unifies both** in one zero-dependency, MIT-licensed architecture:
+
+---
 
 ### 1. Live Multi-Agent Cursors & Choreographies
-Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide across the canvas simultaneously with fading motion trails, drawing shapes, connectors, and sticky notes in real time — with `1x / 3x / Instant` speed controls and 3 built-in choreographies (**Microservices**, **AI Pipeline**, **PR #42**).
+Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide across the canvas simultaneously with fading motion trails — drawing shapes, connectors, and sticky notes live at `1x / 3x / Instant` speed.
 
-![Zeltra Live Multi-Agent Cursors](docs/images/live-agents.png)
+<p align="center">
+  <img src="docs/images/demo-live-agents.gif" alt="Zeltra Live Multi-Agent Choreography Animation" width="100%" />
+</p>
 
 ### 2. Visual Diff Mode ("PRs for Diagrams")
-AI agents propose edits without silently overwriting your board. Additions glow **emerald green** (`+ ADDED`), edits glow **amber** (`~ MODIFIED`), removals show **red dashed ghosts** (`− REMOVED`), and you click **Accept / Reject** per change or **Accept All / Reject All**.
+AI agents propose edits without silently overwriting your board. Additions glow **green** (`+ ADDED`), edits glow **amber** (`~ MODIFIED`), removals show **red strikethrough** (`− REMOVED`), and you click **Accept All / Reject All** or review each change individually.
 
-![Zeltra Visual Diff Mode](docs/images/visual-diff.png)
+<p align="center">
+  <img src="docs/images/demo-visual-diff.gif" alt="Zeltra Visual Diff Review Animation" width="100%" />
+</p>
 
 ### 3. Circle-to-Edit & Time-Travel Flight Recorder
-Loop around any component with the red **Circle-to-Edit (`C`)** tool, type what to change, and scrub forward or backward through the append-only `history` event log with pinned agent reasoning notes — or export the replay directly to **WebM video**, **2× PNG**, **SVG vector**, or **`.zeltra.json`**.
+Loop around any component with the red **Circle-to-Edit (`C`)** lasso, attach an instruction, and watch the agent update just that region while recording every step & reasoning note into an append-only replay timeline — exportable to **WebM video**, **2× PNG**, **SVG vector**, or **`.zeltra.json`**.
 
-![Zeltra Circle-to-Edit & Time-Travel Replay](docs/images/replay-circle-to-edit.png)
+<p align="center">
+  <img src="docs/images/demo-circle-replay.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
+</p>
 
 ---
 
@@ -60,26 +80,16 @@ Open **`http://127.0.0.1:4477`** in your browser.
 ```bash
 git clone https://github.com/Aztech-1729/zeltra.git
 cd zeltra
-npm start
-```
-
-Stream an external live WebSocket agent into your open board (in a second terminal):
-
-```bash
-npm run demo
-```
-
-Run tests:
-
-```bash
-npm test
+npm start        # Live app + WebSocket bridge (http://127.0.0.1:4477)
+npm run demo     # Stream a live external AI agent diff over WebSocket
+npm test         # Run schema & engine unit tests
 ```
 
 ---
 
 ## Connect Any AI Agent via MCP
 
-Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**. Add it to Claude Code, Cursor, Gemini CLI, or any MCP client:
+Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)** (and GitHub Packages as `@aztech-1729/zeltra-mcp`).
 
 ```json
 {
@@ -105,7 +115,10 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 ### Browser Automation API (`window.ZeltraAI`)
 ```js
 window.ZeltraAI.getBoard();
-window.ZeltraAI.proposeAddNode({ kind: 'cylinder', x: 380, y: 80, label: 'Read Replica' }, { reason: 'Scale reads' });
+window.ZeltraAI.proposeAddNode(
+  { kind: 'cylinder', x: 380, y: 80, label: 'Read Replica' },
+  { reason: 'Scale read traffic' }
+);
 window.ZeltraAI.runChoreography('microservices'); // 'microservices' | 'ai-pipeline' | 'pr-sprint'
 window.ZeltraAI.resolveAll('accept');
 window.ZeltraAI.exportSVG();
@@ -146,26 +159,20 @@ window.ZeltraAI.exportSVG();
 
 ```text
 zeltra/
-├── .github/workflows/ci.yml   # Node 20 & 22 unit + MCP stdio CI
+├── .github/workflows/
+│   ├── ci.yml                       # Node 20 & 22 unit + MCP stdio CI
+│   └── publish-github-packages.yml  # Auto-publish @aztech-1729/zeltra-mcp on release
 ├── packages/
-│   ├── schema/                # @zeltra/schema — .zeltra.json v1.0 types, factories, validator
-│   ├── engine/                # @zeltra/engine — Canvas 2D renderer, diff resolver, choreographies, replay, exporters
-│   ├── web/                   # Full-screen Zeltra UI (dark/light, Visual Diffs, Circle-to-Edit, Timeline Scrubber)
-│   └── mcp-server/            # zeltra-mcp — zero-dependency stdio MCP server + RFC 6455 WebSocket bridge
-├── scripts/live-agent-demo.js # External WebSocket agent demo (`npm run demo`)
-├── docs/images/               # Real live Zeltra screenshots
+│   ├── schema/                      # @zeltra/schema — .zeltra.json v1.0 types & validator
+│   ├── engine/                      # @zeltra/engine — Canvas 2D renderer, diffs, choreographies, replay
+│   ├── web/                         # Full-screen Zeltra UI (dark/light, Diffs, Circle-to-Edit, Scrubber)
+│   └── mcp-server/                  # zeltra-mcp — zero-dep stdio MCP server + WebSocket bridge
+├── scripts/live-agent-demo.js       # External WebSocket live-agent demo
+├── docs/images/                     # Live animated GIF demos
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
-└── LICENSE                    # MIT
+└── LICENSE                          # MIT
 ```
-
----
-
-## Roadmap
-- [ ] Optional multiplayer human + AI room sync (WebRTC / relay)
-- [ ] Animated GIF export alongside WebM replay video
-- [ ] Auto-layout engine (Sugiyama / layered DAG arrangement)
-- [ ] Keyboard-accessible per-node diff review navigation
 
 ---
 
