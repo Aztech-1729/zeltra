@@ -11,10 +11,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         node-version: [20, 22]
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Checkout repository
@@ -28,7 +29,10 @@ jobs:
       - name: Run schema & engine unit tests
         run: npm test
 
+      - name: Verify standalone npm package contents
+        run: npm run pack:mcp
       - name: Verify MCP server stdio JSON-RPC handshake
+        shell: bash
         run: |
           node --input-type=module -e '
             import { spawn } from "node:child_process";

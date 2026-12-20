@@ -10,7 +10,7 @@ const MAGIC='zeltra-bridge-v1';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
-const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const validCursor=m=>typeof m.agentId==='string'&&[m.x,m.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6);
 
 export function encodeFrame(payload,opcode=1) {
@@ -153,7 +153,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       let real;
       try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
       const within=path.relative(rootReal,real);
-      if(within.startsWith('..')||path.isAbsolute(within)||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
+      if(within.startsWith('..')||path.isAbsolute(within)||!['web','schema','engine'].includes(within.split(path.sep)[0])||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
       const type=mime[path.extname(real).toLowerCase()];
       if(!type)return json(res,404,{error:'Not found'});
       res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',

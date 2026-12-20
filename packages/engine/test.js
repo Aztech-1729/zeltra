@@ -63,3 +63,21 @@ test('identity cannot be changed through edit', () => {
   assert.throws(()=>proposeAddNode(doc,{id:'a'}),/Duplicate/);
   assert.throws(()=>resolveItemDiff(doc,'a','maybe'),/decision/);
 });
+
+import { recordBoardChanges } from './diff.js';
+import { exportToSVG } from './exporter.js';
+
+test('direct human edits and existing boards reconstruct at replay head',()=>{
+  const doc=createDocument({nodes:[{id:'a',label:'initial'},{id:'b'}],edges:[{id:'link',from:'a',to:'b'}]});
+  recordBoardChanges(doc);
+  const count=doc.history.length;recordBoardChanges(doc);assert.equal(doc.history.length,count);
+  doc.nodes[0].label='edited';doc.edges=[];recordBoardChanges(doc);
+  const head=buildStateAtStep(doc,doc.history.length);
+  assert.equal(head.nodes[0].label,'edited');assert.equal(head.edges.length,0);
+});
+test('SVG exports shapes, connector routing and escaped labels',()=>{
+  const doc=createDocument({nodes:[{id:'a',kind:'diamond',label:'<bad>',x:0,y:0},{id:'b',kind:'cylinder',x:300,y:0},{id:'c',kind:'freehand',points:[{x:0,y:0},{x:3,y:4}]}],edges:[{id:'e',from:'a',to:'b',routing:'elbow',label:'edge label'}]});
+  const svg=exportToSVG(doc);
+  for(const expected of ['<polygon','<ellipse','<polyline',' H ','edge label','&lt;bad&gt;'])assert.ok(svg.includes(expected),expected);
+  assert.ok(!svg.includes('<bad>'));
+});

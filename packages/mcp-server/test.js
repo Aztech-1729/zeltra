@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createBridge,createFrameDecoder,discoverBridge} from './bin/bridge.js';
+import {createDocument,createNode,validateDocument} from '../schema/index.js';
+
+function frame(text,op=1,fin=true){
+  const b=Buffer.from(text),mask=Buffer.from([1,2,3,4]);
+  const h=Buffer.alloc(b.length<126?2:4);h[0]=(fin?128:0)|op;h[1]=128|(b.length<126?b.length:126);
+  if(b.length>=126)h.writeUInt16BE(b.length,2);
+  return Buffer.concat([h,mask,Buffer.from(b.map((v,i)=>v^mask[i%4]))]);
+}
+test('WebSocket accepts split TCP headers, masks, payloads and coalesced frames',()=>{
+  const seen=[],d=createFrameDecoder(x=>seen.push(x),()=>{});
+  const a=Buffer.concat([frame('a'.repeat(130)),frame('second')]);
+  for(const byte of a)d(Buffer.from([byte]));
+  assert.deepEqual(seen,['a'.repeat(130),'second']);
+});
+test('WebSocket handles fragmentation and ping, rejects unmasked and oversized frames',()=>{
+  const seen=[],ctrl=[],d=createFrameDecoder(x=>seen.push(x),op=>ctrl.push(op),256);
+  d(frame('hello ',1,false));d(frame('ping',9));d(frame('world',0,true));
+  assert.deepEqual(seen,['hello world']);assert.deepEqual(ctrl,[9]);
+  assert.throws(()=>createFrameDecoder(()=>{},()=>{})(Buffer.from([129,1,65])),/Invalid/);
+  assert.throws(()=>createFrameDecoder(()=>{},()=>{},10)(frame('x'.repeat(11))),/length/);
+});
+const root=fileURLToPath(new URL('..',import.meta.url));
+const opts={port:0,root,makeDocument:()=>createDocument(),validate:validateDocument,
+  runTool(doc,name,args){if(name==='propose_diagram_diff'){doc.nodes.push(createNode(args.node));return '{}';}if(name==='get_board')return JSON.stringify(doc);throw Error('unknown');}};
+test('shared bridge protects tools, validates atomic changes and survives restart',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-')),stateFile=path.join(dir,'board.json');
+  let b=createBridge({...opts,stateFile}),s;
+  try{
+    s=await b.start();const base='http://127.0.0.1:'+s.port;
+    assert.equal((await discoverBridge(s.port)).token,s.token);
+    assert.equal((await fetch(base+'/api/board')).status,401);
+    assert.equal((await fetch(base+'/api/session',{headers:{Origin:'https://other.example'}})).status,403);
+    const headers={Authorization:'Bearer '+s.token,'Content-Type':'application/json'};
+    const call=(name,args)=>fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name,args})});
+    assert.equal((await call('propose_diagram_diff',{node:{id:'a'}})).status,200);
+    assert.equal((await call('propose_diagram_diff',{node:{id:'a'}})).status,400);
+    const snapshot=await (await fetch(base+'/api/board',{headers})).json();
+    assert.equal(snapshot.revision,1);assert.equal(snapshot.doc.nodes.length,1);
+    assert.equal((await fetch(base+'/packages/mcp-server/bin/bridge.js')).status,403);
+    b.close();b=createBridge({...opts,stateFile});s=await b.start();
+    const restored=await (await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json();
+    assert.equal(restored.revision,1);assert.equal(restored.storeId,snapshot.storeId);assert.equal(restored.doc.nodes[0].id,'a');
+  }finally{b.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
