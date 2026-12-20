@@ -2,6 +2,16 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.3.0] — 2026-12-20
+
+### Added — Zeltra Studio & Universal Component Engine (PR #7)
+- **196 bundled real vector technology components** (`@zeltra/components`): MongoDB, PostgreSQL, Redis, MySQL, MariaDB, SQLite, Cassandra, Elasticsearch, ClickHouse, Docker, Kubernetes, GitHub, Claude Code, Codex, Gemini, FastAPI, Kafka, and more — with pinned upstream provenance & third-party license notices (`THIRD_PARTY_NOTICES.md`).
+- **297 discoverable optional collections**: Explicit local installation via `npm run assets -- install all|technology|ai|cloud|engineering|universal` (offline once installed, zero API keys).
+- **15 MCP tools (up from 6)**: Added `search_components`, `resolve_components`, `get_component`, `list_component_packs`, `propose_diagram`, `auto_layout`, `validate_diagram`, `suggest_components`, and `search_templates` alongside existing review/board/cursor tools. Human-only `resolve_diff` enforcement remains strict (HTTP `403`).
+- **Zeltra Studio UI (`packages/web/studio.js`)**: Left Studio navigation rail (`Board`, `Library`, `Templates`, `Packs`, `Agents`, `Versions`, `Layout`), searchable right-side Component Library with drag-and-drop & smart styling, **12 editable starter templates**, sanitized custom SVG import, and dependency-free layered auto-layout.
+- **Zero-trust static SVG grammar (`packages/schema/vector.js`)**: Strict allowlist parser (`g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`) rejecting scripts, CSS, URLs, IDs, and event handlers.
+- **Verification**: `36/36` unit/integration tests, `4/4` Playwright Chromium E2E tests, `7/7` CI checks, standalone tarball `494.8 kB` (44 files, 0 runtime dependencies).
+
 ## [0.2.3] — 2026-12-20
 
 ### Fixed & Hardened
