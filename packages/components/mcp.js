@@ -1,3 +1,4 @@
+import {contextualSuggestions} from './suggestions.js';
 // Tool definitions and execution shared across stdio and loopback HTTP.
 import {componentSummary,nodeFromComponent} from './catalog.js';
 import {compileDiagram,materializeNode} from './diagram.js';
@@ -16,11 +17,12 @@ def('list_component_packs','List installed packs, available version-pinned upstr
 def('propose_diagram','Propose a structured graph or built-in template, including semantic component IDs and automatic layout. Human review required.',{nodes:arr,edges:arr,template:string,direction:{type:'string',enum:['LR','TB']},layout:{type:'string',enum:['automatic','manual']},origin:{type:'object',properties:{x:num,y:num}},...reviewProps}),
 def('auto_layout','Preview layered layout positions; apply=true submits reviewable coordinate proposals, never auto-approves.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['LR','TB']},apply:bool,...reviewProps}),
 def('validate_diagram','Inspect current or supplied diagram for overlaps, duplicate IDs, invalid geometry, unsafe vector snapshots, and dangling connectors.',{nodes:arr,edges:arr}),
-def('suggest_components','Suggest installed matching components by text or category. Suggestions are not automatic brand selection.',searchProps),
+def('suggest_components','Suggest installed components by text/category, or explain contextual next steps for an existing nodeId. Suggestions are not automatically inserted.',{...searchProps,nodeId:string}),
 def('search_templates','Find editable starter graphs by search/category; pass template ID to propose_diagram.',{query:string,category:string})
 ];
 const json=x=>JSON.stringify(x);
 export function handleComponentTool(doc,name,args,registry,engine){
+  if(name==='suggest_components'&&args.nodeId!==undefined){if(typeof args.nodeId!=='string')throw Error('Invalid nodeId');return json({items:contextualSuggestions(doc,args.nodeId),kind:'contextual'});}
   if(name==='search_components'||name==='suggest_components')return json(registry.search({...args,limit:Math.min(50,Number(args.limit)||24),includeIcons:false}));
   if(name==='get_component'){const entry=registry.get(args.id);if(!entry)throw Error('Component not installed: '+args.id);return json({...componentSummary(entry),component:componentSnapshot(entry),style:entry.style});}
   if(name==='list_component_packs')return json(registry.packs());

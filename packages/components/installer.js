@@ -29,7 +29,12 @@ function writePack(root,pack,meta,entries,icons,skipped){
   if(!entries.length)throw Error('No safe static vector assets found');fs.mkdirSync(root,{recursive:true,mode:0o700});
   const index={schema:1,pack,name:meta.name,license:meta.license,source:meta.source,revision:meta.revision,author:meta.author,licenseUrl:meta.licenseUrl,skipped,entries};
   const payload=JSON.stringify({schema:1,pack,icons});if(Buffer.byteLength(payload)>128*1024*1024)throw Error('Normalized pack too large');
-  atomic(path.join(root,pack+'.icons.json'),payload);atomic(path.join(root,pack+'.index.json'),JSON.stringify(index));
+  // Publish the index last. It names an immutable content-addressed payload;
+  // a crash or failed download cannot leave a new index with old vectors.
+  const digest=crypto.createHash('sha256').update(payload).digest('hex');
+  const bodyFile=pack+'.icons.'+digest+'.json';
+  atomic(path.join(root,bodyFile),payload);
+  atomic(path.join(root,pack+'.index.json'),JSON.stringify({...index,bodyFile,digest}));
   console.log(pack+': '+entries.length+' installed, '+skipped+' unsupported/skipped; '+meta.license);
 }
 export function importIconify(json,{pack,meta,root=PACK_ROOT()}){
@@ -65,7 +70,7 @@ async function installOne(pack,root){
 export async function assetsCLI(args,root=PACK_ROOT()){
   const [action,target,...rest]=args;
   if(action==='list'){console.log(JSON.stringify(createRegistry(root).packs(),null,2));return 0;}
-  if(action==='remove'){if(!target||!SAFE_PACK.test(target)||target==='core')throw Error('Invalid pack id');for(const suffix of ['.index.json','.icons.json'])fs.rmSync(path.join(root,target+suffix),{force:true});return 0;}
+  if(action==='remove'){if(!target||!SAFE_PACK.test(target)||target==='core')throw Error('Invalid pack id');for(const suffix of ['.index.json','.icons.json'])fs.rmSync(path.join(root,target+suffix),{force:true});if(fs.existsSync(root))for(const f of fs.readdirSync(root))if(f.startsWith(target+'.icons.')&&/^[a-z0-9-]+\.icons\.[a-f0-9]{64}\.json$/.test(f))fs.rmSync(path.join(root,f),{force:true});return 0;}
   if(action==='import'){
     const [pack,license]=rest;if(!target||!SAFE_PACK.test(pack||'')||pack==='core'||Object.hasOwn(PACKS,pack)||!license||license.length>100)throw Error('Usage: --assets import PATH PACK_ID LICENSE (custom pack id)');
     const meta={name:display(pack),category:'Custom',source:'custom:'+pack,revision:'local',license};

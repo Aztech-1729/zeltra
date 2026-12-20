@@ -13,6 +13,7 @@ try{
   fs.writeFileSync(path.join(dir,'package.json'),'{"private":true}');
   execFileSync(process.execPath,[npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund',path.join(dir,tar)],{cwd:dir,stdio:'inherit'});
   const root=path.join(dir,'node_modules','zeltra-mcp'),version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
+  assert.equal(execFileSync(process.execPath,[path.join(root,'bin','zeltra-mcp.js'),'--version'],{encoding:'utf8'}).trim(),version);
   const requests=[{id:1,method:'initialize',params:{}},{id:2,method:'tools/call',params:{name:'get_board',arguments:{}}},{id:3,method:'tools/call',params:{name:'resolve_diff',arguments:{all:true,decision:'accept'}}},{id:4,method:'tools/call',params:{name:'get_component',arguments:{id:'core:mongodb'}}},{id:5,method:'tools/list',params:{}}];
   const p=spawnSync(process.execPath,[path.join(root,'bin','zeltra-mcp.js')],{input:requests.map(r=>JSON.stringify({jsonrpc:'2.0',...r})).join('\n')+'\n',encoding:'utf8',timeout:30000,env:{...process.env,ZELTRA_PORT:'0',ZELTRA_STATE_FILE:':memory:'}});
   assert.equal(p.status,0,p.stderr);const out=p.stdout.trim().split('\n').map(JSON.parse);

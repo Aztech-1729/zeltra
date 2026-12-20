@@ -1,3 +1,4 @@
+import { routeOrthogonal, polylineGeometry, edgePorts, portVector } from './router.js';
 import { renderComponentCard } from './component-render.js';
 // @zeltra/engine — From-scratch deterministic hand-drawn Canvas 2D renderer
 // Supports: nodes, cylinder DB, frames, sticky notes, freehand loops,
@@ -599,7 +600,7 @@ export function getEdgeAnchors(a, b, edge = {}) {
     : { x1: ax, y1: a.y - pad, x2: bx, y2: b.y + b.h + pad, dir: 'v' };
 }
 
-function getEdgeGeometry(edge, nodeMap) {
+export function getEdgeGeometry(edge, nodeMap) {
   const a = nodeMap.get(edge.from);
   const b = nodeMap.get(edge.to);
   if (!a || !b) return null;
@@ -618,22 +619,13 @@ function getEdgeGeometry(edge, nodeMap) {
   let cy2 = y2;
 
   if (routing === 'elbow') {
-    if (dir === 'h') {
-      startAngle = mx >= x1 ? Math.PI : 0;
-      endAngle = x2 >= mx ? 0 : Math.PI;
-      lx = mx;
-      ly = my - 10;
-    } else {
-      startAngle = my >= y1 ? -Math.PI / 2 : Math.PI / 2;
-      endAngle = y2 >= my ? Math.PI / 2 : -Math.PI / 2;
-      lx = mx;
-      ly = my - 10;
-    }
-  } else if (routing !== 'straight') {
-    cx1 = dir === 'h' ? mx : x1;
-    cy1 = dir === 'h' ? y1 : my;
-    cx2 = dir === 'h' ? mx : x2;
-    cy2 = dir === 'h' ? y2 : my;
+    const route=routeOrthogonal(a,b,edge,nodeMap),g=polylineGeometry(route.points);
+    return {x1,y1,x2,y2,dir,mx,my,cx1,cy1,cx2,cy2,routing,points:route.points,clear:route.clear,...g};
+  }
+  if (routing !== 'straight') {
+    const ports=edgePorts(a,b,edge),u=portVector(ports.from),v=portVector(ports.to);
+    const d=Math.max(24,Math.min(500,Math.hypot(x2-x1,y2-y1)*.45));
+    cx1=x1+u[0]*d;cy1=y1+u[1]*d;cx2=x2+v[0]*d;cy2=y2+v[1]*d;
     if (cx1 !== x1 || cy1 !== y1) startAngle = Math.atan2(y1 - cy1, x1 - cx1);
     if (x2 !== cx2 || y2 !== cy2) endAngle = Math.atan2(y2 - cy2, x2 - cx2);
     lx = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8;
@@ -646,7 +638,8 @@ function getEdgeGeometry(edge, nodeMap) {
 function traceEdgePath(ctx, g) {
   ctx.beginPath();
   ctx.moveTo(g.x1, g.y1);
-  if (g.routing === 'straight') {
+  if(g.points){for(const [x,y] of g.points.slice(1))ctx.lineTo(x,y);}
+  else if (g.routing === 'straight') {
     ctx.lineTo(g.x2, g.y2);
   } else if (g.routing === 'elbow') {
     if (g.dir === 'h') {
@@ -911,6 +904,7 @@ export function computeFreehandBounds(absPts) {
 export function hitTestEdge(edge, nodeMap, px, py, tol = 8) {
   const g = getEdgeGeometry(edge, nodeMap);
   if (!g) return false;
+  if(g.points)return g.points.slice(1).some((p,i)=>distToSegment(px,py,...g.points[i],...p)<=tol);
   if (g.routing === 'straight') {
     return distToSegment(px, py, g.x1, g.y1, g.x2, g.y2) <= tol;
   }

@@ -1,3 +1,4 @@
+import {contextualSuggestions} from '../components/suggestions.js';
 import {mountStudio} from './studio.js';
 import {CORE,exactComponent,nodeFromComponent} from '../components/catalog.js';
 import {compileDiagram,materializeNode} from '../components/diagram.js';
@@ -518,6 +519,7 @@ inspectorToggle?.addEventListener('click', () => {
 });
 
 function syncInspector() {
+  studio?.refreshSuggestions();
   const selNodes = getSelectedNodes();
   const selEdge = state.selectedEdgeId ? state.doc.edges.find((e) => e.id === state.selectedEdgeId) : null;
   edgeProps?.classList.toggle('hidden', !selEdge);
@@ -1013,6 +1015,7 @@ function updateUI() {
   const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
   if(boardName)boardName.textContent=state.doc.title;
   if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
+  studio?.refreshSuggestions();
   const stats = countDiffStats(state.doc);
   document.getElementById('diff-bar').classList.toggle('hidden', stats.total === 0);
   document.getElementById('stat-added').textContent = stats.added;
@@ -2029,7 +2032,8 @@ async function connectMCP() {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
     const session = await response.json();
-    if (session.service !== 'zeltra-bridge-v3' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    if (session.service !== 'zeltra-bridge-v4' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    if(typeof session.version==='string'){window.ZeltraAI.version=session.version;const pill=document.querySelector('.version-pill');if(pill)pill.textContent='v'+session.version;}
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
     state.ws = ws;
     ws.onopen = () => { sync.retry = 0; setSyncStatus('Connecting…'); };
@@ -2154,7 +2158,7 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 
 // Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.2.0',
+  version: '0.3.0',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, materializeNode(node), opts); save(); updateUI(); requestRender(); return n.id; },
@@ -2227,7 +2231,39 @@ function layoutStudioBoard(){
     save();updateUI();fitBoard(nodes);toast('Auto-layout applied to '+nodes.length+' elements');
   }catch(err){toast(err.message);}
 }
-studio=mountStudio({insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
+
+function applyStudioSuggestion(s){
+  if(!canEdit())return;
+  const source=state.doc.nodes.find(n=>n.id===s.sourceId);
+  // Recompute the suggestion on the live document; never apply stale suggestions.
+  const valid=contextualSuggestions(state.doc,s.sourceId).find(x=>x.component.id===s.component.id);
+  if(!source||!valid){toast('The board changed; suggestion is no longer available');studio?.refreshSuggestions();return;}
+  try{
+    const id=generateId('suggestion'),draft=structuredClone(state.doc);
+    const graph=compileDiagram({nodes:[{id,component:valid.component.id}],edges:[{from:source.id,to:id,label:valid.edgeLabel}],direction:'LR'},{existing:draft});
+    const opts={agentId:'agt_arch',reason:'Local smart suggestion: '+valid.reason,diffGroupId:generateId('suggest')};
+    for(const n of graph.nodes)proposeAddNode(draft,n,opts);
+    for(const e of graph.edges)proposeAddEdge(draft,e,opts);
+    const check=validateDocument(draft);if(!check.ok)throw Error(check.errors[0]);
+    pushUndo();state.doc=check.document;state.selectedIds=new Set([id]);state.selectedEdgeId=null;
+    save();updateUI();fitBoard([source,...graph.nodes]);toast('Suggestion proposed for review');
+  }catch(err){toast('Suggestion failed: '+err.message);}
+}
+
+studio=mountStudio({
+  getSuggestionTargets:()=>{
+    if(state.replayStep!==null)return {items:[],selected:''};
+    const selected=state.selectedIds.size===1?[...state.selectedIds][0]:'';
+    const nodes=state.doc.nodes.filter(n=>n.diff?.state==='committed'&&!n.locked&&!['frame','text','image','freehand','sticky'].includes(n.kind));
+    const items=nodes.slice(0,500);const active=nodes.find(n=>n.id===selected);
+    if(active&&!items.some(n=>n.id===active.id))items.unshift(active);
+    return {selected:active?selected:'',items:items.map(n=>({id:n.id,label:String(n.label||n.component?.name||n.id).slice(0,120)}))};
+  },
+  selectSuggestionTarget:id=>{
+    if(!canEdit())return;
+    state.selectedIds=new Set(id?[id]:[]);state.selectedEdgeId=null;hideReviewCard();syncInspector();requestRender();
+  },
+  getSuggestions:()=>state.replayStep===null&&state.selectedIds.size===1?contextualSuggestions(state.doc,[...state.selectedIds][0]):[],applySuggestion:applyStudioSuggestion,insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
   onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
   showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
 document.getElementById('menu-components').addEventListener('click',()=>{hideMenu();studio.open('components');});

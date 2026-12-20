@@ -13,6 +13,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         node-version: [20, 22]
         os: [ubuntu-latest, windows-latest, macos-latest]
@@ -28,6 +29,14 @@ jobs:
 
       - name: Run schema & engine unit tests
         run: npm test
+
+      - name: Real upstream pack install and offline registry smoke
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run test:assets-online
+
+      - name: Verify public npm release baseline
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77
 
       - name: Verify installed standalone npm package
         run: npm run test:packed

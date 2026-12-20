@@ -184,11 +184,11 @@ export function validateDocument(input) {
     if (n.src !== undefined && !imageSrcOK(n.src)) bad(p+'.src','invalid or unsafe image src');
     if (n.locked !== undefined && typeof n.locked !== 'boolean') bad(p+'.locked','expected boolean');
     if (n.groupId !== undefined && !idOK(n.groupId)) bad(p+'.groupId','invalid groupId');
-    if (n.arrowStart !== undefined && typeof n.arrowStart !== 'boolean') bad(p+'.arrowStart','expected boolean');
-    if (n.arrowEnd !== undefined && typeof n.arrowEnd !== 'boolean') bad(p+'.arrowEnd','expected boolean');
+    if (n.arrowStart !== undefined && !(partial && n.arrowStart===null) && typeof n.arrowStart !== 'boolean') bad(p+'.arrowStart','expected boolean');
+    if (n.arrowEnd !== undefined && !(partial && n.arrowEnd===null) && typeof n.arrowEnd !== 'boolean') bad(p+'.arrowEnd','expected boolean');
     if (n.points !== undefined && (!Array.isArray(n.points) || n.points.length > 50000 || !n.points.every(point))) bad(p+'.points','invalid points');
     if (n.seed !== undefined && !Number.isFinite(n.seed)) bad(p+'.seed','invalid seed');
-    for(const k of ['fromPort','toPort'])if(n[k]!==undefined&&!['north','east','south','west'].includes(n[k]))bad(p+'.'+k,'invalid connection port');
+    for(const k of ['fromPort','toPort'])if(n[k]!==undefined&&!(partial&&n[k]===null)&&!['north','east','south','west'].includes(n[k]))bad(p+'.'+k,'invalid connection port');
     if (n.routing !== undefined && !EDGE_ROUTINGS.includes(n.routing)) bad(p+'.routing','invalid routing');
     for (const k of ['from','to']) if (n[k] !== undefined && !idOK(n[k])) bad(p+'.'+k,'invalid endpoint');
     checkStyle(n.style,p+'.style');

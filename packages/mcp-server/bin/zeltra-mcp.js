@@ -12,6 +12,7 @@ import { repositoryArchitecture } from './architecture.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(pkgRoot,'package.json'),'utf8')).version;
+if(process.argv.includes('--version')){console.log(VERSION);process.exit(0);}
 const vendorRoot = path.join(pkgRoot, 'vendor');
 const isBundled = fs.existsSync(path.join(vendorRoot, 'engine/index.js'));
 const PACKAGES_ROOT = isBundled ? vendorRoot : path.resolve(pkgRoot, '..');
@@ -24,6 +25,7 @@ const registryMod=await import(isBundled?'../vendor/components/registry.js':'../
 const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
 const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
 const registry=registryMod.createRegistry();
+const {createPackJobs}=await import('./pack-jobs.js');
 const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;
 
 // MCP Tool Definitions
@@ -51,6 +53,8 @@ const TOOLS = [
         editNodes: { type: 'array', items: { type: 'object' } },
         deleteNodeIds: { type: 'array', items: { type: 'string' } },
         addEdges: { type: 'array', items: { type: 'object' } },
+        editEdges: { type: 'array', items: { type: 'object', properties:{id:{type:'string'},updates:{type:'object'}},required:['id','updates'] } },
+        deleteEdgeIds: { type: 'array', items: { type: 'string' } },
         reason: { type: 'string' },
       },
     },
@@ -107,7 +111,7 @@ function handleToolCall(doc, name, args = {}) {
     return JSON.stringify(enriched, null, 2);
   }
   if (name === 'propose_diagram_diff') {
-    for (const key of ['addNodes','editNodes','deleteNodeIds','addEdges']) if (args[key] !== undefined && (!Array.isArray(args[key]) || args[key].length > 1000)) throw new Error('Invalid proposal array: '+key);
+    for (const key of ['addNodes','editNodes','deleteNodeIds','addEdges','editEdges','deleteEdgeIds']) if (args[key] !== undefined && (!Array.isArray(args[key]) || args[key].length > 1000)) throw new Error('Invalid proposal array: '+key);
     // An agent may not cancel, modify or resolve another outstanding proposal.
     // Humans must review pending changes before a later proposal edits them.
     for (const id of [...(args.editNodes||[]).map(n=>n.id), ...(args.deleteNodeIds||[])]) {
@@ -115,6 +119,9 @@ function handleToolCall(doc, name, args = {}) {
       if (!existing) throw new Error('Unknown node: '+id);
       if(existing.diff?.state!=='committed') throw new Error('Human review required before changing pending item: '+id);
     }
+    const edgeIds=[...(args.editEdges||[]).map(e=>e.id),...(args.deleteEdgeIds||[])];
+    if(new Set(edgeIds).size!==edgeIds.length)throw Error('Duplicate connector edit or deletion');
+    for(const id of edgeIds){const e=doc.edges.find(e=>e.id===id);if(!e||e.diff?.state!=='committed')throw Error('Unknown or pending connector: '+id);}
     const opts = {
       agentId: args.agentId || 'agt_arch',
       reason: args.reason || 'Proposed by AI agent',
@@ -124,7 +131,9 @@ function handleToolCall(doc, name, args = {}) {
     const edited = (args.editNodes || []).map((u) => proposeEditNode(doc, u.id, componentMod.materializeUpdates(u.updates || Object.fromEntries(Object.entries(u).filter(([key]) => key !== 'id')),registry), opts)?.id).filter(Boolean);
     const deleted = (args.deleteNodeIds || []).map((id) => proposeDeleteNode(doc, id, opts)?.id).filter(Boolean);
     const edges = (args.addEdges || []).map((e) => proposeAddEdge(doc, e, opts).id);
-    return JSON.stringify({ ok: true, added, edited, deleted, edges });
+    const editedEdges=(args.editEdges||[]).map(e=>engineMod.proposeEditEdge(doc,e.id,e.updates,opts).id);
+    const deletedEdges=(args.deleteEdgeIds||[]).map(id=>engineMod.proposeDeleteEdge(doc,id,opts).id);
+    return JSON.stringify({ ok: true, added, edited, deleted, edges, editedEdges, deletedEdges });
   }
   if (name === 'move_agent_cursor') {
     const ag = doc.agents.find((a) => a.id === args.agentId);
@@ -147,7 +156,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
   try {
     session = await candidate.start();
     bridge = candidate;
