@@ -28,7 +28,7 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
   function setPackOptions(){
-    const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All installed packs'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
+    const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All native & local components'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
       const o=el('option','',name);o.value=v;packFilter.appendChild(o);
     }
     if([...packFilter.options].some(o=>o.value===old))packFilter.value=old;

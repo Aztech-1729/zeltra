@@ -8,3 +8,6 @@ Core glyphs are taken from Iconify's pinned icon-sets snapshot 961fabc4657f855ac
 - Google Cloud Icons (gcp): Google Cloud — Apache-2.0. https://www.apache.org/licenses/LICENSE-2.0; source: .
 
 - Lobe Icons: LobeHub — MIT, https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623. Logos remain subject to brand/trademark terms.
+
+## Full native artwork data dependencies
+The distribution declares `@iconify/json@2.2.572` (git 961fabc4657f855acb3533e45a52a77ee5c3197b) and `@lobehub/icons-static-svg@1.107.0` (published git 979a584b5e04a0354532c3ec296092ce57d9a9c9). These original upstream data packages carry their own licensing and attribution metadata; Zeltra indexes only collections with recognized eligible licenses and validates every static vector. Individual icons retain their original collection licenses and trademarks, including attribution and share-alike requirements. Normalized snapshots may contain safe geometry transformations and markup normalization. See each collection's author and license URL in `list_component_packs`, and export asset credits when redistributing diagrams. The noncommercial `ps` collection is not exposed in the native catalog. Zeltra's MIT license does not supersede third-party artwork licenses.

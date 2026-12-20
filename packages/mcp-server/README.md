@@ -14,7 +14,7 @@
   <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/dt/zeltra-mcp?color=06b6d4&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml"><img src="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-339933?logo=nodedotjs&logoColor=white" alt="Node >=20" />
-  <img src="https://img.shields.io/badge/dependencies-0-10b981" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/dependencies-0-10b981" alt="dependency-light" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" />
 </p>
 
@@ -131,3 +131,6 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 
 ## Professional diagram compiler
 Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.
+
+## Native artwork distribution
+The next package includes pinned Iconify and Lobe artwork as automatic data dependencies. There is no manual pack installation. Search all compatible native assets by stable `pack:name` IDs; the index reports included and unsupported counts. Source installs use normal npm install. The full data set takes approximately 850 MB of disk space; original collection licenses apply. Use a normal package update to update built-in collections.

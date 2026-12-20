@@ -5,6 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {assetsCLI} from '../packages/components/installer.js';
 import {createRegistry} from '../packages/components/registry.js';
+process.env.ZELTRA_TEST_MINIMAL_ASSETS='1';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-online-'));
 try{
   for(const id of ['lucide','logos','gcp']){

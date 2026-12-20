@@ -73,7 +73,7 @@ test('templates and auto-layout produce connected, nonoverlapping editable diagr
 test('optional local Iconify pack indexes and loads only valid vectors with aliases',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-pack-test-'));
   try{
-    const registry=createRegistry(root);
+    const registry=createRegistry(root,{native:null});
     const result=importIconify({prefix:'fixture',width:24,height:24,icons:{good:{body:'<path fill="currentColor" d="M0 0h24v24H0Z"/>'},bad:{body:'<path d="M0 0" onload="alert(1)"/>'}},aliases:{alias:{parent:'good'}}},{root,pack:'fixture',meta:{name:'Fixture',category:'Custom',source:'fixture',license:'MIT',revision:'fixture-v1'}});
     assert.deepEqual(result,{installed:1,skipped:1});
     assert.equal(registry.packs().installed[0].total,1);
@@ -82,7 +82,7 @@ test('optional local Iconify pack indexes and loads only valid vectors with alia
     assert.equal(registry.get('fixture:bad'),null);
     assert.equal(registry.get('fixture:good').icon.width,24);
     const index=JSON.parse(fs.readFileSync(path.join(root,'fixture.index.json'),'utf8'));assert.match(index.bodyFile,/^fixture\.icons\.[a-f0-9]{64}\.json$/);
-    const bodyPath=path.join(root,index.bodyFile);fs.writeFileSync(bodyPath,'{}');assert.equal(createRegistry(root).get('fixture:good'),null);
+    const bodyPath=path.join(root,index.bodyFile);fs.writeFileSync(bodyPath,'{}');assert.equal(createRegistry(root,{native:null}).get('fixture:good'),null);
     assert.ok(svgIcon('<svg viewBox="0 0 24 24" fill="none"><title>Asset</title><path stroke="#123456" d="M0 0L24 24"/></svg>').body.includes('fill="none"'));
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

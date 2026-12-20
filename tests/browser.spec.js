@@ -206,7 +206,7 @@ test('studio library renders real icons, inserts editable components, and MCP pr
 });
 
 
-test('connector review, contextual insertion and browser-authorized upstream pack installation',async({browser})=>{
+test('connector review, contextual insertion and preinstalled native assets',async({browser})=>{
   test.setTimeout(150000);
   const c=await browser.newContext({viewport:{width:1440,height:900}});
   try{
@@ -240,16 +240,18 @@ test('connector review, contextual insertion and browser-authorized upstream pac
     await expect.poll(async()=>(await read()).nodes.some(n=>n.component?.id==='core:queue'&&n.diff?.state==='committed')).toBe(true);
     await p.locator('[data-library-tab="packs"]').click();
     await p.locator('#component-query').fill('lucide');
-    await expect(p.locator('[data-pack-install="lucide"]')).toBeVisible();
+    await expect(p.locator('[data-native-pack="lucide"]')).toHaveText('Included');
+    await expect(p.locator('[data-pack-install="lucide"]')).toHaveCount(0);
+    await expect(p.locator('[data-pack-install="all"]')).toHaveCount(0);
     // Browser authorization rejects unknown pack even with UI token.
     const invalid=await p.evaluate(async()=>{const s=await (await fetch('/api/session')).json();const r=await fetch('/api/asset-job',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'install',target:'unknown-pack'})});return r.status;});
     expect(invalid).toBe(400);
-    p.once('dialog',d=>d.accept());await p.locator('[data-pack-install="lucide"]').click();
-    await expect(p.locator('#component-job-text')).toContainText('completed',{timeout:100000});
-    await expect(p.locator('[data-pack-install="lucide"]')).toHaveText('Update');
+    const packs=await tool('list_component_packs',{});expect(packs.status).toBe(200);const native=JSON.parse(packs.body.text);expect(native.nativeCollections).toBe(296);expect(native.nativeTotal).toBeGreaterThan(100000);
+    const preinstalled=await tool('get_component',{id:'lucide:database'});expect(preinstalled.status).toBe(200);expect(JSON.parse(preinstalled.body.text).component.id).toBe('lucide:database');
     await p.locator('[data-library-tab="components"]').click();
     await p.locator('#component-pack-filter').selectOption('lucide');await p.locator('#component-query').fill('database');
-    await expect(p.locator('[data-component-id="lucide:database"]')).toBeVisible();
+    await expect(p.locator('[data-component-id="lucide:database"]')).toBeVisible({timeout:30000});
+    expect(fs.existsSync(path.join(dir,'assets'))).toBe(false);
   }finally{await c.close();}
 });
 

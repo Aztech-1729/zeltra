@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Open-source Git + Live Multi-Agent Whiteboard built from scratch for humans and AI agents.</strong><br/>
-  Zero <code>.excalidraw</code> baggage. Zero API keys. Zero runtime dependencies. One lean <code>.zeltra.json</code> format.
+  Zero <code>.excalidraw</code> baggage. Zero API keys. no third-party executable rendering imports. One lean <code>.zeltra.json</code> format.
 </p>
 
 <p align="center">
@@ -129,7 +129,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 
 Open the Component Library from the left rail or press `/`. Search by name, choose a category or pack, click/drag a component onto the canvas, or Shift-click to apply it to a selected node. Smart styling matches recognized labels. The Templates tab inserts editable native diagrams; Layout arranges the selected graph. Brand cards are native Canvas elements, not external images: their safe static vector snapshot is saved in `.zeltra.json` and included in SVG and raster exports. Export asset credits alongside redistributed diagrams.
 
-The bundled catalog contains 196 curated semantic components sourced from pinned Iconify and Lobe artwork (see [third-party notices](packages/components/THIRD_PARTY_NOTICES.md) if present, and bundled license files). Optional collections are installed explicitly; the editor and installed components work offline afterward. The upstream manifest indexes 296 Iconify collections plus Lobe AI icons. Catalog availability is not an assertion that every upstream graphic is safe or licensed for redistribution.
+The bundled catalog contains 196 curated semantic components sourced from pinned Iconify and Lobe artwork (see [third-party notices](packages/components/THIRD_PARTY_NOTICES.md) if present, and bundled license files). The pinned Iconify and Lobe data collections are automatically installed with Zeltra. All compatible eligible static vectors are indexed locally and work offline immediately; no separate pack install is required. The upstream manifest indexes 296 Iconify collections plus Lobe AI icons. Catalog availability is not an assertion that every upstream graphic is safe or licensed for redistribution.
 
 ### Install asset packs from this checkout
 
@@ -146,7 +146,7 @@ npm run assets -- remove tabler
 npm run assets -- import ./licensed-svg-folder my-company-icons MIT
 ```
 
-Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab installs eligible collections directly after confirmation, displays progress, and supports cancellation. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
+Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab identifies native included collections; explicit downloads are a legacy development fallback when pinned data is absent. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
 
 ### Agent workflow
 
@@ -316,3 +316,6 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 
 ## Professional diagram compiler
 Zeltra's default agent output is now editable presentation cards, not sketch-style shapes. Use `propose_diagram` with a title, subtitle, kicker, optional footer, and semantic node fields `title`, `body`, `eyebrow`, `role` and `component`. It automatically sizes text, compares directional layouts, places deliverables/notes, and returns a quality report. The existing visual review workflow remains mandatory. Older standalone agent graph batches are automatically styled and laid out; use `layout:"manual"` to retain coordinates or `design:"sketch"` to retain the sketch aesthetic. Explicit semantic diamonds and cylinders remain shapes. The Studio **Polish diagram** action restyles and arranges committed unlocked elements with undo. Use light/dark clean exports with optional review markings. The layout and QA pipeline is deterministic and offline, not an external LLM swarm; dense or unusual diagrams may still need human adjustment. See `packages/components/professional-fixture.js` for the reference composition and `professional.test.js` for regression criteria.
+
+## All native components in one install
+Normal `npx -y zeltra-mcp --serve` (after the next release) installs the exact Iconify 2.2.572 and Lobe 1.107.0 artwork data alongside Zeltra automatically. All eligible collections are indexed and available to both MCP and Studio without running `--assets install all`. A source checkout uses ordinary `npm install` once, which generates the local index. The pinned Iconify data package is approximately 848 MB unpacked; allow ample disk and initial npm download time. The engine still imports no third-party executable rendering code; two pinned data dependencies are now required, so the distribution is no longer literally dependency-free. The raw upstream asset package contains original licensing information; the native index excludes the noncommercial PrestaShop collection and vectors unsupported by the static safety grammar. Original data and logos retain their upstream terms, including attribution/share-alike where applicable; this is not blanket trademark or redistribution permission. Custom local imports still work; bundled updates arrive through Zeltra releases. The native index is produced from the installed dependencies at package time, and does not need a network request at runtime.
