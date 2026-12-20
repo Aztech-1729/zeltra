@@ -1091,6 +1091,42 @@ document.getElementById('review-reject').addEventListener('click', () => {
   const id = reviewCard.dataset.targetId;
   if (id) { pushUndo(); if (resolveItemDiff(state.doc, id, 'reject')) { hideReviewCard(); save(); updateUI(); requestRender(); toast('Change rejected'); } }
 });
+const AUTO_ACCEPT_KEY = 'zeltra-auto-accept-ai';
+let autoAcceptAI = (() => {
+  try { return localStorage.getItem(AUTO_ACCEPT_KEY) === '1'; } catch { return false; }
+})();
+
+function updateAutoAcceptUI() {
+  const btn = document.getElementById('btn-auto-accept');
+  const menuState = document.getElementById('menu-auto-accept-state');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(autoAcceptAI));
+    btn.textContent = autoAcceptAI ? 'Auto: ON' : 'Auto';
+  }
+  if (menuState) menuState.textContent = autoAcceptAI ? 'ON' : 'OFF';
+}
+
+function toggleAutoAcceptAI(force) {
+  autoAcceptAI = typeof force === 'boolean' ? force : !autoAcceptAI;
+  try { localStorage.setItem(AUTO_ACCEPT_KEY, autoAcceptAI ? '1' : '0'); } catch {}
+  updateAutoAcceptUI();
+  if (autoAcceptAI) {
+    const count = resolveAllDiffs(state.doc, 'accept');
+    if (count > 0) {
+      hideReviewCard(); save(); updateUI(); requestRender();
+      toast(`Auto-Accept ON · Accepted ${count} pending change${count === 1 ? '' : 's'}`);
+      return;
+    }
+    toast('Auto-Accept AI ON — direct draws with no preview overlays');
+  } else {
+    toast('Auto-Accept AI OFF — PR review required');
+  }
+}
+
+document.getElementById('btn-auto-accept')?.addEventListener('click', () => toggleAutoAcceptAI());
+document.getElementById('menu-auto-accept')?.addEventListener('click', () => { hideMenu(); toggleAutoAcceptAI(); });
+updateAutoAcceptUI();
+
 document.getElementById('btn-accept-all').addEventListener('click', () => {
   pushUndo();
   const n = resolveAllDiffs(state.doc, 'accept');
@@ -1769,6 +1805,7 @@ document.getElementById('btn-record-webm').addEventListener('click', exportRepla
 
 // Command Palette (Ctrl+K / Ctrl+/)
 const COMMANDS = [
+  { label: 'Toggle Auto-Accept AI Draws (No Preview Halos)', run: () => toggleAutoAcceptAI() },
   { label: 'Toggle Properties Inspector', run: () => setInspectorOpen(inspector.classList.contains('hidden')) },
   { label: 'Insert Image…', run: () => imageInput?.click() },
   { label: 'Cut Selection (Ctrl+X)', run: cutSelected },
@@ -1916,6 +1953,13 @@ function receiveShared(msg) {
   if (initial && sync.storeId && sync.storeId !== msg.storeId) { conflict(msg); return; }
   applyShared(msg);
   if (initial) fitBoard();
+  if (!initial && autoAcceptAI && !choreographyActive) {
+    const accepted = resolveAllDiffs(state.doc, 'accept');
+    if (accepted > 0) {
+      hideReviewCard(); save(); updateUI(); requestRender();
+      toast(`Auto-accepted ${accepted} AI change${accepted === 1 ? '' : 's'}`);
+    }
+  }
 }
 
 function reconnect() {

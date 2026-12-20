@@ -214,6 +214,19 @@ html, body {
 .btn-primary:hover { filter: brightness(1.08); background: var(--accent); }
 .btn-accept { background: var(--added); color: #fff; border-color: transparent; }
 .btn-accept:hover { filter: brightness(1.07); background: var(--added); }
+.btn-auto-accept {
+  height: 28px;
+  font-size: 0.72rem;
+  padding: 0 9px;
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-soft);
+}
+.btn-auto-accept[aria-pressed="true"] {
+  background: var(--added-soft);
+  border-color: var(--added);
+  color: var(--added);
+}
 .btn-reject { background: var(--removed-soft); color: var(--removed); border-color: rgba(239,68,68,0.3); }
 .btn-reject:hover { filter: brightness(0.97); background: var(--removed-soft); }
 
