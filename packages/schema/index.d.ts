@@ -54,6 +54,7 @@ export interface ZeltraAgent {
 }
 
 export interface ZeltraNode {
+  component?: ComponentSnapshot;
   id: string;
   kind: NodeKind;
   x: number;
@@ -149,3 +150,5 @@ export function createDiffMeta(partial?: Partial<DiffMeta>): DiffMeta;
 export function validateDocument(input: unknown): ValidationResult;
 export function normalizeDocument(input: unknown): ZeltraDocument;
 export function generateId(prefix?: string): string;
+
+export interface ComponentSnapshot { id: string; name: string; category: string; source: string; license: string; icon: { body: string; width: number; height: number; left?: number; top?: number; color?: string }; }

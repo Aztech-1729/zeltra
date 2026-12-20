@@ -1,6 +1,8 @@
 // @zeltra/schema — Zero-dependency .zeltra.json schema, factories, and validator
 // Shared cleanly between browser (@zeltra/web), engine (@zeltra/engine), and MCP server (@zeltra/mcp-server).
 
+import { componentSnapshot, validateComponent } from './vector.js';
+
 export const SCHEMA_VERSION = '1.0';
 
 export const NODE_KINDS = Object.freeze([
@@ -59,6 +61,7 @@ export function createNode(partial = {}) {
     w: Number.isFinite(partial.w) ? partial.w : defaults.w,
     h: Number.isFinite(partial.h) ? partial.h : defaults.h,
     label: partial.label ?? '',
+    component: partial.component == null ? undefined : componentSnapshot(partial.component),
     src: typeof partial.src === 'string' ? partial.src : undefined,
     locked: partial.locked === true ? true : undefined,
     groupId: typeof partial.groupId === 'string' && partial.groupId.length > 0 ? partial.groupId : undefined,
@@ -162,7 +165,7 @@ export function validateDocument(input) {
     if (d.previous != null) {
       if (!object(d.previous)) bad(p+'.previous','expected object');
       else {
-        const allowed = ['kind','x','y','w','h','label','src','locked','groupId','points','seed','style','from','to','routing','arrowStart','arrowEnd'];
+        const allowed = ['kind','x','y','w','h','label','component','src','locked','groupId','points','seed','style','from','to','routing','arrowStart','arrowEnd'];
         if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
         checkItem(d.previous,p+'.previous',true);
       }
@@ -175,6 +178,7 @@ export function validateDocument(input) {
     for (const k of ['x','y']) if (n[k] !== undefined && !coord(n[k])) bad(p+'.'+k,'invalid coordinate');
     for (const k of ['w','h']) if (n[k] !== undefined && (!coord(n[k]) || n[k] <= 0 || n[k] > 50000)) bad(p+'.'+k,'invalid size');
     if (n.label !== undefined && !textOK(n.label)) bad(p+'.label','invalid text');
+    if (n.component != null && !validateComponent(n.component)) bad(p+'.component','invalid or unsafe component');
     if (n.src !== undefined && !imageSrcOK(n.src)) bad(p+'.src','invalid or unsafe image src');
     if (n.locked !== undefined && typeof n.locked !== 'boolean') bad(p+'.locked','expected boolean');
     if (n.groupId !== undefined && !idOK(n.groupId)) bad(p+'.groupId','invalid groupId');

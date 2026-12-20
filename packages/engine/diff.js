@@ -132,7 +132,7 @@ export function proposeEditNode(doc, id, updates, { agentId = 'agt_arch', reason
   if (!node) return null;
   if (node.diff?.state === 'deleted') throw new Error('Resolve deletion before editing');
   const prior = structuredClone(node);
-  const allowed = new Set(['kind','x','y','w','h','label','points','seed','style']);
+  const allowed = new Set(['kind','x','y','w','h','label','component','points','seed','style']);
   if (!updates || typeof updates !== 'object' || Object.keys(updates).some(k=>!allowed.has(k))) throw new Error('Invalid node edit fields');
   const previous = {};
   for (const k of Object.keys(updates)) {
