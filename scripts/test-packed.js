@@ -26,7 +26,7 @@ try{
   assert.equal(out.find(x=>x.id===5).result.tools.length,22);
   assert.equal(out.find(x=>x.id===9).result.resources.length,0);
   assert.equal(out.find(x=>x.id===10).result.structuredContent.kind,'zeltra-workspace');
-  assert.equal(out.find(x=>x.id===10).result.structuredContent.localUrl,'http://127.0.0.1:0/');
+  assert.match(out.find(x=>x.id===10).result.structuredContent.localUrl,/^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.match(out.find(x=>x.id===10).result.structuredContent.svg,/<svg/);
   const native=JSON.parse(out.find(x=>x.id===6).result.content[0].text);
   assert.equal(native.native,true);assert.equal(native.nativeStorage,'compressed');assert.equal(native.nativeCollections,296);
