@@ -56,7 +56,8 @@ jobs:
           ZELTRA_PORT: "0"
 
   browser:
-    runs-on: ubuntu-latest
+    # Pin a supported distro for the pinned Playwright version.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
