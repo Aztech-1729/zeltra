@@ -408,6 +408,14 @@ function setSyncStatus(text, online = false) {
     boardMeta.textContent = `${state.doc.nodes.length} elements · ${state.doc.edges.length} connections · ${statusLabel}`;
   }
   for (const id of ['menu-use-shared', 'menu-publish-draft']) document.getElementById(id).hidden = !sync.conflict;
+  const conflictBar = document.getElementById('conflict-bar');
+  if (conflictBar) conflictBar.classList.toggle('hidden', !sync.conflict);
+}
+
+function sameBoardContent(a, b) {
+  if (!a || !b) return false;
+  if (a.title !== b.title || a.nodes.length !== b.nodes.length || a.edges.length !== b.edges.length) return false;
+  return JSON.stringify(a.nodes) === JSON.stringify(b.nodes) && JSON.stringify(a.edges) === JSON.stringify(b.edges);
 }
 
 function busyEditing() {
@@ -2322,8 +2330,16 @@ function receiveShared(msg) {
   }
   if (sync.dirty || sync.pending || busyEditing()) {
     if (!busyEditing() && sync.dirtySource === 'auto-accept') { applyShared(msg); return; }
+    if (initial && !busyEditing() && sync.dirtySource === 'legacy' && sync.storeId !== msg.storeId) {
+      // Back up pre-v0.4.1 offline draft before auto-syncing so stale sessions never lock out the live board
+      try { localStorage.setItem('zeltra.conflict-backup.v1', JSON.stringify({ doc: state.doc, storeId: sync.storeId, revision: sync.revision, savedAt: Date.now() })); } catch {}
+      applyShared(msg);
+      fitBoard();
+      toast('Synced to live board. Previous offline draft backed up.');
+      return;
+    }
     if (initial && sync.storeId === msg.storeId && sync.revision === msg.revision && !sync.pending) { flushSync(); return; }
-    if (!busyEditing() && JSON.stringify(state.doc) === JSON.stringify(msg.doc)) { applyShared(msg); return; }
+    if (!busyEditing() && sameBoardContent(state.doc, msg.doc)) { applyShared(msg); return; }
     conflict(msg); return;
   }
   // Capture prior history length & pending count before applyShared overwrites sync.baseDoc
@@ -2434,17 +2450,33 @@ addEventListener('online', () => requestAuthoritativeSync());
 document.getElementById('menu-draft').addEventListener('click', () => {
   download(JSON.stringify(state.doc, null, 2), 'zeltra-recovery.zeltra.json', 'application/json'); hideMenu();
 });
+function resolveUseShared() {
+  if (!sync.conflict || busyEditing()) return;
+  try { localStorage.setItem('zeltra.conflict-backup.v1', JSON.stringify({ doc: state.doc, storeId: sync.storeId, revision: sync.revision, savedAt: Date.now() })); } catch {}
+  applyShared(sync.conflict);
+  fitBoard();
+  toast('Loaded live board (previous draft backed up).');
+}
+function resolvePushDraft() {
+  if (!sync.conflict || !sync.ready || busyEditing()) return;
+  if (!confirm('Replace the shared board with this local draft? Other clients will see the replacement.')) return;
+  sync.storeId = sync.conflict.storeId; sync.revision = sync.conflict.revision; sync.baseDoc = structuredClone(sync.conflict.doc); sync.conflict = null; sync.dirtySource = 'human'; save();
+}
 document.getElementById('menu-use-shared').addEventListener('click', () => {
   if (sync.conflict && !busyEditing() && confirm('Discard the local draft and use the shared board? Download the draft first if needed.')) {
-    applyShared(sync.conflict); fitBoard();
+    resolveUseShared();
   }
   hideMenu();
 });
-document.getElementById('menu-publish-draft').addEventListener('click', () => {
-  if (sync.conflict && sync.ready && !busyEditing() && confirm('Replace the shared board with this local draft? Other clients will see the replacement.')) {
-    sync.storeId = sync.conflict.storeId; sync.revision = sync.conflict.revision; sync.baseDoc = structuredClone(sync.conflict.doc); sync.conflict = null; save();
-  }
-  hideMenu();
+document.getElementById('menu-publish-draft').addEventListener('click', () => { resolvePushDraft(); hideMenu(); });
+document.getElementById('btn-conflict-download')?.addEventListener('click', () => {
+  download(JSON.stringify(state.doc, null, 2), 'zeltra-recovery.zeltra.json', 'application/json');
+});
+document.getElementById('btn-conflict-load')?.addEventListener('click', () => resolveUseShared());
+document.getElementById('btn-conflict-push')?.addEventListener('click', () => resolvePushDraft());
+document.getElementById('studio-sync-pill')?.addEventListener('click', () => {
+  if (sync.conflict) document.getElementById('btn-conflict-load')?.focus();
+  else requestAuthoritativeSync();
 });
 
 // Live Multi-Agent Choreography
@@ -2668,7 +2700,7 @@ function init() {
       sync.revision = saved?.revision ?? null;
       sync.baseDoc = validateDocument(saved?.baseDoc).ok ? saved.baseDoc : null;
       sync.dirty = saved ? saved.dirty === true : true;
-      sync.dirtySource = sync.dirty ? (saved?.dirtySource === 'auto-accept' ? 'auto-accept' : 'human') : null;
+      sync.dirtySource = sync.dirty ? (saved?.dirtySource === 'auto-accept' ? 'auto-accept' : saved?.dirtySource === 'human' ? 'human' : 'legacy') : null;
     }
   } catch {}
   updateUndoUI();
