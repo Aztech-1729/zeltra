@@ -14,5 +14,5 @@ for(const [x,y] of [[120,-210],[220,-180],[320,-160],[390,-135],[435,-75],[470,0
 }
 const doc=await call('get_board');
 const id='node_live_'+Date.now().toString(36);
-await call('propose_diagram_diff',{agentId:'agt_arch',diffGroupId:'live_cli_demo',reason:'External agent proposes a live read replica',addNodes:[{id,kind:'cylinder',x:615,y:80,label:'Read Replica (Live Agent)'}],addEdges:doc.nodes.some(n=>n.id==='node_db'&&n.diff?.state!=='deleted')?[{from:'node_db',to:id,label:'replicate'}]:[]});
+await call('propose_diagram_diff',{agentId:'agt_arch',diffGroupId:'live_cli_demo',reason:'External agent proposes a live read replica',addNodes:[{id,kind:'cylinder',x:685,y:80,label:'Read Replica (Live Agent)'}],addEdges:doc.nodes.some(n=>n.id==='node_db'&&n.diff?.state!=='deleted')?[{from:'node_db',to:id,label:'replicate'}]:[]});
 console.log('Proposed a live read replica on the shared board.');

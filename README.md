@@ -13,7 +13,7 @@
   <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/v/zeltra-mcp?color=cb3837&label=npm&logo=npm" alt="npm version" /></a>
   <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/dt/zeltra-mcp?color=06b6d4&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml"><img src="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
-  <a href="https://github.com/Aztech-1729/zeltra/releases/tag/v0.1.0"><img src="https://img.shields.io/github/v/release/Aztech-1729/zeltra?color=6366f1" alt="GitHub release" /></a>
+  <a href="https://github.com/Aztech-1729/zeltra/releases/latest"><img src="https://img.shields.io/github/v/release/Aztech-1729/zeltra?color=6366f1" alt="GitHub release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-10b981.svg" alt="Zero dependencies" />
 </p>

@@ -2,6 +2,18 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.1.2] — 2026-12-20
+
+### Fixed & Hardened (PR #1)
+- **Single-owner loopback bridge (`bin/bridge.js`)**: Shared revisioned board state across browser sessions and multiple local MCP processes with Bearer token auth, origin/host checks, and strict CSP.
+- **Atomic disk persistence**: Persists board state safely in `~/.zeltra/board-<port>.json` (configurable via `ZELTRA_STATE_FILE` or `:memory:`).
+- **Conflict recovery**: Optimistic revision checks preserve local browser drafts with Menu options to download recovery draft, accept shared board, or replace shared board.
+- **WebSocket reliability**: Per-connection buffered frame decoder supporting split TCP headers, fragmentation, ping/pong, UTF-8 validation, and size limits.
+- **Schema & diff integrity**: Rejects duplicate IDs, dangling edges, and unsafe styles; keeps pending edits/deletes rollback-safe and removes incident connectors on deletion acceptance.
+- **Offline mode**: Removed remote Google Fonts dependency in favor of system fonts and extracted `theme-init.js`.
+- **Spacing polish**: Widened `Read Replica (Live Agent)` gap in `scripts/live-agent-demo.js` (`x: 615` → `x: 685`) so the `replicate` edge label clears the Circle-to-Edit ring cleanly.
+- **Cross-platform CI**: Runs all 14 tests and `npm run pack:mcp` on Ubuntu, Windows, and macOS across Node 20 & 22.
+
 ## [0.1.1] — 2026-12-20
 
 ### Changed
