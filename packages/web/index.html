@@ -28,7 +28,7 @@
     <button type="button" id="brand-btn" class="brand-btn glass" title="Reset view to PR #42 showcase">
       <span class="logo-crop"><img src="assets/logo.png" alt="" /></span>
       <span class="brand-name">Zeltra</span>
-      <span class="version-pill">v0.2</span>
+      <span class="version-pill">v0.2.2</span>
     </button>
     <button type="button" id="inspector-toggle" class="btn btn-icon" aria-label="Properties" aria-pressed="false" aria-controls="inspector" title="Toggle Properties Panel">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
@@ -528,6 +528,29 @@
         <div class="shortcut-row"><span>Shortcuts help</span><kbd>?</kbd></div>
       </section>
     </div>
+  </dialog>
+
+  <!-- Auto-Accept Confirmation Dialog (safe autofocus on Cancel) -->
+  <dialog id="auto-accept-dialog" class="confirm-dialog" aria-labelledby="auto-accept-title">
+    <div class="dialog-head">
+      <h2 id="auto-accept-title">Enable Auto-Accept AI Draws?</h2>
+      <button type="button" class="btn btn-icon" commandfor="auto-accept-dialog" command="close" aria-label="Close">✕</button>
+    </div>
+    <p class="confirm-copy">
+      Turning on Auto-Accept will immediately accept all pending AI changes below, and commit future incoming AI draws directly without green preview overlays. You can undo with <code>Ctrl+Z</code>.
+    </p>
+    <div class="confirm-stats" aria-live="polite">
+      <span class="stat-chip stat-added"><i></i><span id="confirm-added">0</span> added</span>
+      <span class="stat-chip stat-mod"><i></i><span id="confirm-mod">0</span> modified</span>
+      <span class="stat-chip stat-del"><i></i><span id="confirm-del">0</span> deleted</span>
+    </div>
+    <p id="confirm-del-warn" class="confirm-warn hidden">
+      Warning: pending deletions will permanently remove elements from the current board (Undo with Ctrl+Z).
+    </p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
+      <button type="submit" value="confirm" id="btn-confirm-auto-accept" class="btn btn-accept">Accept &amp; Enable Auto</button>
+    </form>
   </dialog>
 
   <!-- Export Dialog -->

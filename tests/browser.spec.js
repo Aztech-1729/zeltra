@@ -97,3 +97,52 @@ test('restart preserves board; nonoverlapping offline edits merge; same-field co
     await live(p);expect(await label(p,'agent_node')).toBe('Shared conflicting label');
   }finally{await c1.close();await c2.close();}
 });
+
+test('Auto-Accept requires confirmation on pending deletions, supports Undo, and auto-commits future AI diffs',async({browser})=>{
+  test.setTimeout(60000);
+  const ctx=await browser.newContext();
+  try{
+    const p=await ctx.newPage();
+    const errors=[];p.on('pageerror',e=>errors.push(e.message));
+    await p.goto(url);await live(p);
+    await p.evaluate(()=>window.ZeltraAI.setBoard({
+      schemaVersion:'1.0',boardId:'auto-accept-test',title:'Auto-Accept Test',
+      nodes:[{id:'keep_me',kind:'rectangle',x:0,y:0,w:160,h:72,label:'Keep Me',style:{fill:'#eef2ff',stroke:'#4f46e5'},diff:{state:'committed'}}],
+      edges:[],history:[],spatialPrompts:[]
+    }));
+    await expect.poll(async()=>(await read()).boardId).toBe('auto-accept-test');
+
+    // Propose a deletion via MCP
+    const del=await tool('propose_diagram_diff',{deleteNodeIds:['keep_me'],reason:'Test deletion guard'});
+    expect(del.status).toBe(200);
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='keep_me')?.diff?.state)).toBe('deleted');
+
+    // Clicking Auto opens the confirmation modal showing deletion warning
+    await p.locator('#btn-auto-accept').click();
+    await expect(p.locator('#auto-accept-dialog')).toBeVisible();
+    await expect(p.locator('#confirm-del')).toHaveText('1');
+    await expect(p.locator('#confirm-del-warn')).toBeVisible();
+
+    // Cancel keeps deletion pending and Auto OFF
+    await p.locator('#auto-accept-dialog button[value="cancel"]').click();
+    await expect(p.locator('#btn-auto-accept')).toHaveAttribute('aria-pressed','false');
+    expect(await p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='keep_me')?.diff?.state)).toBe('deleted');
+
+    // Confirm accepts deletion and enables Auto
+    await p.locator('#btn-auto-accept').click();
+    await p.locator('#btn-confirm-auto-accept').click();
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.some(n=>n.id==='keep_me'))).toBe(false);
+    await expect(p.locator('#menu-auto-accept-state')).toHaveText('ON');
+
+    // Undo (Ctrl+Z) restores the deleted node cleanly!
+    await p.keyboard.press('Control+z');
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='keep_me')?.diff?.state)).toBe('deleted');
+
+    // Future AI proposal auto-commits directly while MCP resolve_diff stays 403
+    expect((await tool('resolve_diff',{targetId:'keep_me',decision:'accept'})).status).toBe(403);
+    const add=await tool('propose_diagram_diff',{addNodes:[{id:'direct_ai',label:'Direct AI',x:220,y:0}]});
+    expect(add.status).toBe(200);
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='direct_ai')?.diff?.state)).toBe('committed');
+    expect(errors).toEqual([]);
+  }finally{await ctx.close();}
+});
