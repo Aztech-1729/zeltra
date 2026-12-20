@@ -1,3 +1,4 @@
+import {compileTypedDiagram,DIAGRAM_TYPES} from './typed-diagrams.js';
 import {professionalNode,professionalLayout,auditPresentation} from './professional.js';
 import {contextualSuggestions} from './suggestions.js';
 // Tool definitions and execution shared across stdio and loopback HTTP.
@@ -13,6 +14,7 @@ const nodeSpec={type:'array',items:{type:'object',properties:{id:string,componen
 const searchProps={query:string,category:string,pack:string,limit:num,offset:num};
 const reviewProps={agentId:string,reason:string,diffGroupId:string};
 export const COMPONENT_TOOLS=[
+def('propose_typed_diagram','Create editable specialized diagrams: sequence (participants/messages), ERD (entities/fields/relationships), UML class (classes/fields/methods), BPMN-inspired process (lanes/steps/flows), or C4 (elements/relationships). Human review required.',{diagramType:{type:'string',enum:DIAGRAM_TYPES},diagramId:string,title:string,subtitle:string,theme:{type:'string',enum:['light','dark','auto']},direction:{type:'string',enum:['auto','LR','TB']},participants:arr,messages:arr,entities:arr,classes:arr,elements:arr,relationships:arr,lanes:arr,steps:arr,flows:arr,...reviewProps},['diagramType','diagramId','title']),
 def('search_components','Search installed semantic cards and vector icons. Return stable IDs, aliases, provenance, and four connection ports.',searchProps),
 def('resolve_components','Resolve up to 50 names or IDs; ambiguous results require selection; explicit category may provide a generic fallback.',{queries:{type:'array',items:{anyOf:[string,{type:'object',properties:{query:string,category:string},required:['query']}]}}},['queries']),
 def('get_component','Get the full safe portable vector and metadata for one installed component ID.',{id:string},['id']),
@@ -41,6 +43,11 @@ export function handleComponentTool(doc,name,args,registry,engine){
     result.ok=result.issues.length===0;return json(result);
   }
   const opts={agentId:args.agentId||'agt_arch',reason:args.reason||'AI diagram proposal',diffGroupId:args.diffGroupId||'diagram_'+Date.now().toString(36)};
+  if(name==='propose_typed_diagram'){
+    const graph=compileTypedDiagram(args,{registry,existing:doc});
+    const added=graph.nodes.map(n=>engine.proposeAddNode(doc,n,opts).id),edges=graph.edges.map(e=>engine.proposeAddEdge(doc,e,opts).id);
+    return json({ok:true,diagramType:graph.diagramType,added,edges,warnings:graph.warnings,quality:graph.quality,reviewRequired:true});
+  }
   if(name==='propose_diagram'){
     const graph=compileDiagram(args,{registry,existing:doc});
     const added=graph.nodes.map(n=>engine.proposeAddNode(doc,n,opts).id);

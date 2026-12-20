@@ -23,7 +23,7 @@ try{
   assert.ok(JSON.parse(out.find(x=>x.id===2).result.content[0].text).nodes.length);
   assert.equal(out.find(x=>x.id===3).result.isError,true);
   assert.equal(JSON.parse(out.find(x=>x.id===4).result.content[0].text).component.id,'core:mongodb');
-  assert.equal(out.find(x=>x.id===5).result.tools.length,19);
+  assert.equal(out.find(x=>x.id===5).result.tools.length,20);
   assert.equal(out.find(x=>x.id===5).result.tools.find(t=>t.name==='show_workspace')._meta.ui.resourceUri,'ui://zeltra/workspace.html');
   assert.equal(out.find(x=>x.id===9).result.contents[0].mimeType,'text/html;profile=mcp-app');
   assert.match(out.find(x=>x.id===9).result.contents[0].text,/ui\/initialize/);

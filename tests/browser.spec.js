@@ -331,7 +331,7 @@ test('live project workspace tracks agent and human completion across tabs; MCP 
     await once(cli,'exit');const response=JSON.parse(raw.trim()).result.contents[0];
     expect(response.mimeType).toBe('text/html;profile=mcp-app');
     const host=await context.newPage();
-    await host.goto(url+'/workspace.html');
+    await host.goto('about:blank');
     await host.evaluate(({html,data})=>{
       document.body.replaceChildren();const frame=document.createElement('iframe');frame.id='app';frame.setAttribute('sandbox','allow-scripts');frame.style.cssText='width:100%;height:900px;border:0';
       window.addEventListener('message',e=>{if(e.source!==frame.contentWindow)return;const m=e.data;if(m.method==='ui/initialize'){frame.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2026-01-26',hostContext:{theme:'light',availableDisplayModes:['inline','fullscreen'],displayMode:'inline'}}},'*');}else if(m.method==='ui/notifications/initialized'){frame.contentWindow.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-input',params:{arguments:{view:'plan',planId:data.plan.id}}},'*');frame.contentWindow.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:data}},'*');}else if(m.method==='tools/call'){frame.contentWindow.postMessage({jsonrpc:'2.0',id:m.id,result:{structuredContent:data}},'*');}});
