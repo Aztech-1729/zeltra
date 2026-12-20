@@ -129,7 +129,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     const text=runTool(doc,name,args);
     if(name==='move_agent_cursor'){
       broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
-    }else if(['propose_diagram_diff','propose_diagram','propose_typed_diagram','propose_project_plan','update_task_status'].includes(name)||(name==='auto_layout'&&args.apply===true)){
+    }else if(['propose_diagram_diff','propose_diagram','propose_typed_diagram','propose_project_plan','update_task_status'].includes(name)||(['auto_layout','refine_diagram'].includes(name)&&args.apply===true)){
       if(name!=='update_task_status'||!JSON.parse(text).unchanged){store.replace(doc,current.revision,current.storeId);broadcast(snapshot());}
     }
     return text;

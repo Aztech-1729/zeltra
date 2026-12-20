@@ -4,7 +4,7 @@
   const labels={todo:'To do',in_progress:'In progress',blocked:'Blocked',done:'Done'};
   const safeLocal=value=>{try{const u=new URL(value);return u.protocol==='http:'&&u.hostname==='127.0.0.1'&&u.port&&!u.username&&!u.password&&['/','/workspace.html'].includes(u.pathname)?u.href:null;}catch{return null;}};
   window.ZeltraWorkspaceUI=function(adapter){
-    let current=null,selection={view:undefined,planId:undefined,theme:'light'},edit=null,renderKey='',imageUrl=null;
+    let requestId=0,current=null,selection={view:undefined,planId:undefined,theme:'light'},edit=null,renderKey='',imageUrl=null;
     function connection(text,state=''){const x=$('connection');x.textContent=text;x.dataset.state=state;}
     function notice(text,error=false){const x=$('notice');x.hidden=!text;x.textContent=text||'';x.dataset.error=String(error);}
     function controls(){
@@ -85,7 +85,7 @@
       connection(adapter.embedded?'Live via MCP host':'Local live','live');
     }
     async function refresh(){
-      try{const data=await adapter.read({...selection,openBrowser:false});apply(data);}catch(e){connection('Disconnected','error');notice(e.message||'Could not refresh the workspace',true);}
+      const id=++requestId;try{const data=await adapter.read({...selection,openBrowser:false});if(id===requestId)apply(data);}catch(e){if(id===requestId){connection('Disconnected','error');notice(e.message||'Could not refresh the workspace',true);}}
     }
     function choose(view){selection.view=view;controls();refresh();}
     $('refresh').addEventListener('click',refresh);

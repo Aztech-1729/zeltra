@@ -20,6 +20,7 @@ def('resolve_components','Resolve up to 50 names or IDs; ambiguous results requi
 def('get_component','Get the full safe portable vector and metadata for one installed component ID.',{id:string},['id']),
 def('list_component_packs','List installed packs, available version-pinned upstream collections, licenses, and counts. Does not download.',{}),
 def('propose_diagram','Preferred tool for complete diagrams. Produces polished presentation cards with title/body hierarchy, brand icons, automatic sizing, multiple layout candidates and quality checks. Use title/body/eyebrow/role; avoid manual coordinates. Human review required.',{...designProps,nodes:nodeSpec,edges:arr,template:string,direction:{type:'string',enum:['auto','LR','TB']},layout:{type:'string',enum:['automatic','manual']},origin:{type:'object',properties:{x:num,y:num}},...reviewProps}),
+def('refine_diagram','Preview or propose a professional refinement of selected committed graph nodes. Returns before/after quality metrics; no automatic approval. Fixed sequence/swimlane and project-plan geometry is excluded.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['auto','LR','TB']},polish:bool,theme:{type:'string',enum:['auto','light','dark']},apply:bool,...reviewProps}),
 def('auto_layout','Preview layered layout positions; apply=true submits reviewable coordinate proposals, never auto-approves.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['auto','LR','TB']},polish:bool,theme:{type:'string',enum:['auto','light','dark']},apply:bool,...reviewProps}),
 def('validate_diagram','Inspect current or supplied diagram for overlaps, duplicate IDs, invalid geometry, unsafe vector snapshots, and dangling connectors.',{nodes:arr,edges:arr}),
 def('suggest_components','Suggest installed components by text/category, or explain contextual next steps for an existing nodeId. Suggestions are not automatically inserted.',{...searchProps,nodeId:string}),
@@ -54,18 +55,22 @@ export function handleComponentTool(doc,name,args,registry,engine){
     const edges=graph.edges.map(e=>engine.proposeAddEdge(doc,e,opts).id);
     return json({ok:true,added,edges,warnings:graph.warnings,quality:graph.quality,design:graph.design,layout:graph.layout,reviewRequired:true});
   }
-  if(name==='auto_layout'){
+  if(name==='auto_layout'||name==='refine_diagram'){
     if(args.nodeIds!==undefined&&(!Array.isArray(args.nodeIds)||args.nodeIds.length>1000))throw Error('Invalid nodeIds');
-    const selected=new Set(args.nodeIds||doc.nodes.filter(n=>n.kind!=='frame'&&!n.locked&&!n.groupId).map(n=>n.id));
+    const selected=new Set(args.nodeIds||doc.nodes.filter(n=>n.kind!=='frame'&&!n.locked&&!n.groupId&&!n.workflow&&!n.id.startsWith('typed:')).map(n=>n.id));
     const nodes=doc.nodes.filter(n=>selected.has(n.id));
-    if(!nodes.length||nodes.length!==selected.size||nodes.some(n=>n.kind==='frame'||n.locked||n.groupId||n.diff?.state!=='committed'))throw Error('Layout requires committed, unlocked, ungrouped nodes (not frames)');
+    if(!nodes.length||nodes.length!==selected.size||nodes.some(n=>n.kind==='frame'||n.locked||n.groupId||n.workflow||n.id.startsWith('typed:')||n.diff?.state!=='committed'))throw Error('Layout requires committed, unlocked, ungrouped nodes (not frames)');
     const rest=doc.nodes.filter(n=>!selected.has(n.id));
     const origin={x:rest.length?Math.max(...rest.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:0};
-    const polished=args.polish===true?nodes.map(n=>professionalNode(n,{theme:args.theme||'auto',polish:true})):nodes;
+    const polish=args.polish===true||name==='refine_diagram'&&args.polish!==false;
+    const subsetEdges=doc.edges.filter(e=>selected.has(e.from)&&selected.has(e.to));
+    const before=auditPresentation(nodes,subsetEdges);
+    const polished=polish?nodes.map(n=>professionalNode(n,{theme:args.theme||'auto',polish:true})):nodes;
     const result=professionalLayout(polished,doc.edges,{direction:args.direction||'auto',origin});
-    const positions=result.nodes.map(n=>({id:n.id,x:n.x,y:n.y,...(args.polish===true?{w:n.w,h:n.h,kind:n.kind,label:n.label,style:n.style}:{})}));
+    const positions=result.nodes.map(n=>({id:n.id,x:n.x,y:n.y,...(polish?{w:n.w,h:n.h,kind:n.kind,label:n.label,style:n.style}:{})}));
+    const quality=auditPresentation(result.nodes,subsetEdges);
     if(args.apply===true)for(const {id,...updates} of positions)engine.proposeEditNode(doc,id,updates,opts);
-    return json({positions,quality:auditPresentation(result.nodes,doc.edges.filter(e=>selected.has(e.from)&&selected.has(e.to))),layout:{direction:result.direction,candidates:result.candidates},applied:args.apply===true,reviewRequired:args.apply===true});
+    return json({positions,before,quality,layout:{direction:result.direction,candidates:result.candidates},applied:args.apply===true,reviewRequired:args.apply===true});
   }
   throw Error('Unknown component tool: '+name);
 }

@@ -1,3 +1,4 @@
+import {worldViewport,visibleNode,visibleEdge} from '../engine/viewport.js';
 import {contextualSuggestions} from '../components/suggestions.js';
 import {mountStudio} from './studio.js';
 import {CORE,exactComponent,nodeFromComponent} from '../components/catalog.js';
@@ -373,6 +374,7 @@ function draw() {
     : { nodes: state.doc.nodes, edges: state.doc.edges };
 
   const nodeMap = new Map(viewState.nodes.map((n) => [n.id, n]));
+  const visible=worldViewport(state.camera,innerWidth,innerHeight);
   const onImageLoad = () => requestRender();
 
   ctx.save();
@@ -382,17 +384,18 @@ function draw() {
 
   // Frames behind
   for (const n of viewState.nodes) {
-    if (n.kind === 'frame') {
+    if (n.kind === 'frame'&&visibleNode(n,visible)) {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
   }
   // Edges
   for (const e of viewState.edges) {
+    if(!visibleEdge(e,nodeMap,visible))continue;
     renderEdge(ctx, e, nodeMap, { isDark: dark, isSelected: e.id === state.selectedEdgeId && state.replayStep === null });
   }
   // Foreground Nodes
   for (const n of viewState.nodes) {
-    if (n.kind !== 'frame') {
+    if (n.kind !== 'frame'&&visibleNode(n,visible)) {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
   }
