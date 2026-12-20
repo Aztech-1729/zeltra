@@ -157,6 +157,27 @@ test('multi-client WS broadcasts cursors, replays live cursors on connect and ha
     const sr2=await c1.next();await c1.next();
     assert.equal(sr2.type,'doc_update');assert.equal(sr2.requestId,undefined);
 
+    // Dynamic custom AI agent cursor creation (custom role, color, label) + late-join replay + active:false dismissal
+    assert.equal((await call('move_agent_cursor',{agentId:'agt_sec',role:'Security Auditor',color:'#F43F5E',label:'scanning CSP',x:510,y:320})).status,200);
+    const cm1=await c1.next(),cm2=await c2.next(),cm3=await c3.next();
+    for(const cm of [cm1,cm2,cm3]){
+      assert.equal(cm.type,'cursor_move');
+      assert.equal(cm.agentId,'agt_sec');
+      assert.equal(cm.role,'Security Auditor');
+      assert.equal(cm.color,'#f43f5e');
+      assert.equal(cm.label,'scanning CSP');
+      assert.equal(cm.active,true);
+    }
+    assert.equal((await call('move_agent_cursor',{agentId:'agt_bad',color:'red;url(x)',x:0,y:0})).status,400);
+    assert.equal((await call('move_agent_cursor',{agentId:'bad agent id!',x:0,y:0})).status,400);
+    assert.equal((await call('move_agent_cursor',{agentId:'agt_sec',x:510,y:320,active:false})).status,200);
+    const dis=await c1.next();
+    assert.equal(dis.agentId,'agt_sec');assert.equal(dis.active,false);
+    c1.send({type:'sync_request',requestId:'after-dismiss'});
+    await c1.next();
+    const onlyArch=await c1.next();
+    assert.equal(onlyArch.agentId,'agt_arch');
+
     // Null-byte path and non-origin request target rejected cleanly; workspace.html returns 404
     assert.equal((await fetch(base+'/web/%00secret.js')).status,403);
     assert.equal((await fetch(base+'/workspace.html')).status,404);

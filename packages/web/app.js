@@ -256,12 +256,23 @@ let choreographyActive = false;
 // Smooth 60fps AI cursor animation engine (survives doc_update snapshots cleanly)
 const CURSOR_TRAIL_MAX_AGE = 1650;
 const CURSOR_TRAIL_MAX_PTS = 36;
-const CURSOR_FALLBACK_COLORS = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#6366f1'];
-const cursorAnim = new Map(); // agentId -> { targetX, targetY, renderX, renderY, lastRecvTs, active, label, trail: [] }
+const CURSOR_FALLBACK_COLORS = [
+  '#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b',
+  '#ec4899', '#6366f1', '#06b6d4', '#f43f5e',
+  '#84cc16', '#f97316', '#14b8a6', '#a855f7',
+];
+const HEX_CURSOR_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const cursorAnim = new Map(); // agentId -> { targetX, targetY, renderX, renderY, lastRecvTs, active, role, color, label, trail: [] }
 let cursorRAF = null;
 let lastCursorFrame = 0;
 
+function safeCursorColor(color) {
+  return typeof color === 'string' && HEX_CURSOR_COLOR_RE.test(color.trim()) ? color.trim().toLowerCase() : null;
+}
+
 function agentColorFor(agentId) {
+  const anim = cursorAnim.get(agentId);
+  if (anim?.color) return anim.color;
   const existing = state.doc.agents?.find((a) => a.id === agentId);
   if (existing?.color) return existing.color;
   let hash = 0;
@@ -271,18 +282,23 @@ function agentColorFor(agentId) {
 }
 
 function agentRoleFor(agentId) {
+  const anim = cursorAnim.get(agentId);
+  if (anim?.role) return anim.role;
   const existing = state.doc.agents?.find((a) => a.id === agentId);
   if (existing?.role) return existing.role;
-  const raw = String(agentId || 'Agent').replace(/^agt_/, '');
-  return raw ? raw[0].toUpperCase() + raw.slice(1) : 'Agent';
+  const raw = String(agentId || 'Agent').replace(/^agt_/, '').replace(/[_.:-]+/g, ' ').trim();
+  return raw ? raw.split(/\s+/).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ').slice(0, 32) : 'Agent';
 }
 
 function updateActiveAgentsPill() {
   const pillSpan = drawerToggle?.querySelector('span:last-child');
   if (!pillSpan) return;
-  const known = state.doc.agents?.length || 0;
-  const liveCount = [...cursorAnim.values()].filter((c) => c.active && Date.now() - c.lastRecvTs < 30000).length;
-  const shown = Math.max(known, liveCount);
+  const ids = new Set((state.doc.agents || []).map((a) => a.id));
+  const now = Date.now();
+  for (const [id, c] of cursorAnim) {
+    if (c.active && now - c.lastRecvTs < 30000) ids.add(id);
+  }
+  const shown = ids.size;
   pillSpan.textContent = shown === 1 ? '1 AI Agent Live' : `${shown} AI Agents Live`;
 }
 
@@ -349,7 +365,18 @@ function updateAgentCursorTarget(agentId, x, y, meta = {}) {
   if (typeof agentId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return;
   const ts = Number.isFinite(meta.ts) ? meta.ts : Date.now();
   const wallNow = Date.now();
+  const role = typeof meta.role === 'string' && meta.role.trim() ? meta.role.trim().slice(0, 32) : undefined;
+  const color = safeCursorColor(meta.color) || undefined;
+  const active = meta.active !== false;
   let c = cursorAnim.get(agentId);
+  if (!active) {
+    if (c) { c.active = false; c.trail = []; }
+    const ag = state.doc.agents?.find((a) => a.id === agentId);
+    if (ag) ag.cursor = { x: ag.cursor?.x ?? x, y: ag.cursor?.y ?? y, active: false };
+    updateActiveAgentsPill();
+    requestRender();
+    return;
+  }
   if (!c) {
     c = {
       targetX: x,
@@ -359,7 +386,9 @@ function updateAgentCursorTarget(agentId, x, y, meta = {}) {
       lastRecvTs: wallNow,
       serverTs: ts,
       active: true,
-      label: meta.label || '',
+      role,
+      color,
+      label: typeof meta.label === 'string' ? meta.label : '',
       trail: [{ x, y, ts: wallNow }],
     };
     cursorAnim.set(agentId, c);
@@ -371,11 +400,20 @@ function updateAgentCursorTarget(agentId, x, y, meta = {}) {
     c.lastRecvTs = wallNow;
     c.serverTs = ts;
     c.active = true;
+    if (role) c.role = role;
+    if (color) c.color = color;
     if (typeof meta.label === 'string') c.label = meta.label;
     if (!c.trail.length) c.trail.push({ x: c.renderX, y: c.renderY, ts: wallNow });
   }
-  const ag = state.doc.agents?.find((a) => a.id === agentId);
-  if (ag) ag.cursor = { x: c.renderX, y: c.renderY, active: true };
+  let ag = state.doc.agents?.find((a) => a.id === agentId);
+  if (!ag) {
+    ag = { id: agentId, role: c.role || agentRoleFor(agentId), color: c.color || agentColorFor(agentId), cursor: { x: c.renderX, y: c.renderY, active: true } };
+    state.doc.agents.push(ag);
+  } else {
+    if (c.role) ag.role = c.role;
+    if (c.color) ag.color = c.color;
+    ag.cursor = { x: c.renderX, y: c.renderY, active: true };
+  }
   updateActiveAgentsPill();
   startCursorLoop();
 }
@@ -2613,7 +2651,7 @@ async function connectMCP(force = false) {
           try { window.focus(); } catch {}
         } else if (msg.type === 'cursor_move') {
           if (typeof msg.agentId === 'string' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
-            updateAgentCursorTarget(msg.agentId, msg.x, msg.y, { ts: msg.ts, label: msg.label });
+            updateAgentCursorTarget(msg.agentId, msg.x, msg.y, { ts: msg.ts, role: msg.role, color: msg.color, label: msg.label, active: msg.active });
           }
         }
       } catch (err) { toast('Bridge update rejected: ' + err.message); }
