@@ -2,7 +2,7 @@
   "name": "zeltra-local",
   "displayName": "Zeltra Local",
   "description": "Open a local Zeltra board and snapshot your workspace architecture.",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "publisher": "aztech-1729",
   "engines": {
     "vscode": "^1.90.0"
