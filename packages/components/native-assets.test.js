@@ -24,6 +24,13 @@ test('native catalog is preinstalled, safe, searchable, alias-aware and excludes
     assert.ok(r.search({query:'database',pack:'lucide',includeIcons:true}).items.some(c=>c.id==='lucide:database'));
     assert.equal(r.search({pack:'lucide',limit:1,offset:1}).total,3);
     assert.ok(!fs.existsSync(path.join(dir,'no-installs')));
+    // A previously downloaded partial pack must never mask the full included pack.
+    const oldRoot=path.join(dir,'old-packs');fs.mkdirSync(oldRoot);
+    fs.writeFileSync(path.join(oldRoot,'lucide.index.json'),JSON.stringify({schema:1,pack:'lucide',name:'Old',entries:[]}));
+    fs.writeFileSync(path.join(oldRoot,'lucide.icons.json'),JSON.stringify({schema:1,pack:'lucide',icons:{}}));
+    const migrated=createRegistry(oldRoot,{native});assert.equal(migrated.packs().available.find(p=>p.id==='lucide').installedCount,3);
+    assert.equal(migrated.get('lucide:database-flip').id,'lucide:database-flip');
+    assert.ok(fs.existsSync(path.join(oldRoot,'lucide.index.json')));
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('native rotation and unsafe markup are validated before insertion',()=>{

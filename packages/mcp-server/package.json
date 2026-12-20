@@ -36,7 +36,7 @@
     "node": ">=20.0.0"
   },
   "license": "MIT",
-  "description": "Zero-dependency local MCP server & live WebSocket bridge for Zeltra AI Whiteboard.",
+  "description": "Local MCP whiteboard with native offline component data and a dependency-light rendering engine.",
   "dependencies": {
     "@iconify/json": "2.2.572",
     "@lobehub/icons-static-svg": "1.107.0"

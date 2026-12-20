@@ -28,6 +28,10 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
   function setPackOptions(){
+    const currentCategory=categories.value;
+    const allCategories=[...new Set([...CATEGORIES,...(packInfo?.available||[]).filter(p=>p.installed&&p.category).map(p=>p.category),'Custom'])];
+    categories.replaceChildren();for(const c of ['All',...allCategories]){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
+    if([...categories.options].some(o=>o.value===currentCategory))categories.value=currentCategory;
     const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All native & local components'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
       const o=el('option','',name);o.value=v;packFilter.appendChild(o);
     }

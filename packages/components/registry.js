@@ -17,13 +17,16 @@ const readJSON=(file,max)=>{const stat=fs.lstatSync(file);if(!stat.isFile()||sta
 const safeIndex=c=>c&&typeof c.id==='string'&&typeof c.name==='string'&&typeof c.category==='string'&&typeof c.source==='string'&&typeof c.license==='string'&&(!c.aliases||Array.isArray(c.aliases)&&c.aliases.length<=80&&c.aliases.every(x=>typeof x==='string'&&x.length<=160));
 export function createRegistry(root=PACK_ROOT(),{native=createNativeCatalog()}={}){
   let signature='',metadata=[],installed=[],bodies=new Map(),combined=CORE,bodyFiles=new Map();
+  let bundledCache=null;const bundled=()=>bundledCache??=(native?native.packs():[]);
+  const bundledIds=()=>new Set(bundled().map(p=>p.id));
   function refresh(){
     let files=[];try{files=fs.readdirSync(root).filter(x=>x.endsWith('.index.json')&&SAFE_PACK.test(x.slice(0,-11))).sort();}catch(e){if(e.code!=='ENOENT')throw e;}
     const sig=files.map(f=>{try{const s=fs.statSync(path.join(root,f));return f+':'+s.mtimeMs+':'+s.size;}catch{return f+':missing';}}).join('|');
     if(sig===signature)return;
     signature=sig;metadata=[];installed=[];bodies.clear();bodyFiles.clear();
+    const included=bundledIds();
     for(const file of files){
-      try{const pack=file.slice(0,-11),d=readJSON(path.join(root,file),32*1024*1024);if(d.schema!==1||d.pack!==pack||!Array.isArray(d.entries)||d.entries.length>30000)continue;
+      try{const pack=file.slice(0,-11);if(included.has(pack))continue;const d=readJSON(path.join(root,file),32*1024*1024);if(d.schema!==1||d.pack!==pack||!Array.isArray(d.entries)||d.entries.length>30000)continue;
         const bodyFile=d.bodyFile||pack+'.icons.json';
         if(d.bodyFile&&(typeof d.digest!=='string'||!/^[a-f0-9]{64}$/.test(d.digest)||bodyFile!==pack+'.icons.'+d.digest+'.json'))continue;
         if(!fs.lstatSync(path.join(root,bodyFile)).isFile())continue;
@@ -68,10 +71,10 @@ export function createRegistry(root=PACK_ROOT(),{native=createNativeCatalog()}={
     resolve(query,category=''){const r=exact(query,category);if(r)return r;const fallback=resolveEntry(CORE,query,category);return fallback?.entry?{...fallback,entry:full(fallback.entry)}:fallback;},
     exact,
     packs(){
-      refresh();const bundled=native?native.packs():[],bundledIds=new Set(bundled.map(p=>p.id));
-      const active=new Map([...bundled,...installed.map(p=>({...p,bundled:bundledIds.has(p.id)}))].map(p=>[p.id,p]));
+      refresh();const nativeRows=bundled(),included=bundledIds();
+      const active=new Map([...nativeRows,...installed].map(p=>[p.id,p]));
       const rows=[...active.values()];
-      return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:rows,available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),bundled:bundledIds.has(id),installed:active.has(id),installedCount:active.get(id)?.total??0,skipped:active.get(id)?.skipped??0})),total:CORE.length+rows.reduce((s,p)=>s+p.total,0),native:!!native,nativeCollections:bundled.length,nativeTotal:bundled.reduce((s,p)=>s+p.total,0),nativeSkipped:bundled.reduce((s,p)=>s+p.skipped,0)};
+      return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:rows,available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),bundled:included.has(id),installed:active.has(id),installedCount:active.get(id)?.total??0,skipped:active.get(id)?.skipped??0})),total:CORE.length+rows.reduce((s,p)=>s+p.total,0),native:!!native,nativeCollections:nativeRows.length,nativeTotal:nativeRows.reduce((s,p)=>s+p.total,0),nativeSkipped:nativeRows.reduce((s,p)=>s+p.skipped,0)};
     }
   };
 }
