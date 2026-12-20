@@ -123,6 +123,13 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
 | `suggest_components` | Suggest matching installed components without guessing unknown brands. |
 | `search_templates` | Find editable starter diagrams. |
+| `propose_project_plan` | Propose native phases and tasks with dependencies and acceptance criteria. |
+| `get_project_plan` | Read plan progress, dependencies, evidence and task versions. |
+| `update_task_status` | Record agent-reported task status on an accepted plan. |
+| `export_project_plan` | Export the checklist as Markdown or JSON. |
+| `show_workspace` | Show a live plan or diagram via MCP Apps or a local tab. |
+| `propose_typed_diagram` | Propose editable sequence, ERD, UML, BPMN-inspired or C4 views. |
+| `refine_diagram` | Preview or propose visual quality refinement. |
 
 
 ## Universal Component Engine & Studio
@@ -195,7 +202,7 @@ Example arguments to `propose_diagram`:
 
 The dependency-free layout uses layers and deterministic placement (including cycles); it is not ELK or a full obstacle-avoiding router. Twelve starter diagrams cover common workflows, not full UML/BPMN execution or all proprietary stencil formats. Mermaid/Excalidraw interchange remains lossy for semantic branding; use native JSON for complete fidelity. For security, imported SVG is parsed through a restricted static vector grammar; scripts, external resources, event handlers, gradients and other unsupported constructs are not executed.
 
-**Upgrade note:** this development branch uses bridge protocol v4. Stop any old v3 owner before launching it. Existing boards and legacy asset packs remain readable.
+**Upgrade note:** this development branch uses bridge protocol v5. Stop any old v3/v4 owner before launching it. Existing boards and legacy asset packs remain readable.
 
 ### Reusable Agent Skill (`SKILL.md`)
 Copy [`skills/zeltra/SKILL.md`](skills/zeltra/SKILL.md) into any Agent Skills-compatible directory:
@@ -304,7 +311,7 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 
 `npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
 
-**Upgrade note:** this development branch uses bridge protocol v4. Stop any existing v0.1.x/v0.2.x/v0.3.0 owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
+**Upgrade note:** this development branch uses bridge protocol v5. Stop any existing v0.1.x/v0.2.x/v0.3.0 owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
 
 ## Studio hardening
 
@@ -328,3 +335,54 @@ The published `npx -y zeltra-mcp --serve` package contains a **lossless compress
 
 
 Previously downloaded copies of included collections no longer hide the fuller native library. They remain untouched on disk; custom packs continue to load. The collection/category filters reflect the entire installed native catalog.
+
+
+## Live project workspace and MCP Apps
+
+Ask an agent: **"Create a complete project plan in Zeltra, open the workspace on my screen, and mark each task done only after verifying its acceptance criteria."**
+
+The agent should call `propose_project_plan`, then `show_workspace` to display the proposed plan. Example tool arguments:
+
+```json
+{
+  "planId": "launch",
+  "title": "Launch production app",
+  "phases": [{
+    "id": "build", "title": "Implementation",
+    "tasks": [
+      {"id": "api", "title": "Build API", "assignee": "Backend agent", "acceptance": "API tests pass"},
+      {"id": "ui", "title": "Build UI", "dependsOn": ["api"], "acceptance": "Browser tests pass"}
+    ]
+  }]
+}
+```
+
+`show_workspace({planId:"plan:launch",view:"plan",openBrowser:true})` requests a browser tab on the machine running the MCP server. It also returns a local URL and structured MCP Apps content. Hosts supporting the UI extension can display a sandboxed live read-only checklist or diagram inline and request fullscreen; other hosts use the local URL. Fullscreen and tab focus are controlled by the host/OS. Only set `openBrowser:true` on the user's request. Set `ZELTRA_DISABLE_BROWSER_OPEN=1` to prevent automatic launching.
+
+Review the proposed plan in the editable canvas. Once committed, call `get_project_plan({planId:"plan:launch"})` to read the current task versions. After actually verifying the work, call:
+
+```json
+{
+  "taskId": "plan:launch:task:api",
+  "status": "done",
+  "expectedVersion": 0,
+  "evidence": "API unit suite passed",
+  "agentId": "backend"
+}
+```
+
+Pass these arguments to `update_task_status`. Evidence above is illustrative; use real results. Statuses are todo, in_progress, blocked and done. Prerequisites must be complete, done/blocked require evidence, and stale task versions are rejected. Progress updates are attributed, recorded in native history and merged conservatively. They are reports, not an independent attestation that a test or task succeeded. Plans support up to 24 phases and 200 tasks per plan. The local workspace provides human status controls and Markdown download; the embedded app is read-only. Export via `export_project_plan({planId:"plan:launch",format:"markdown"})` or JSON.
+
+Open the Plans rail link or visit `/workspace.html` on the running local bridge. The app uses revisioned snapshots and does not need a cloud service. Diagram previews are bounded; use the native editor for large boards. Multiple local tabs share state. Remote multi-user internet collaboration is not implemented; do not expose the trusted-local bridge to the internet.
+
+### Specialized diagram compiler
+
+`propose_typed_diagram` accepts `diagramType` (sequence, erd, uml, bpmn or c4), a unique `diagramId`, title, and the relevant structured fields. See [benchmark fixtures](packages/components/typed-fixtures.js) for working examples. Sequence diagrams support participants, ordered messages and lifelines; ERD supports fields and labeled cardinalities; UML supports class fields/methods and labeled relations; BPMN-inspired views support lanes, start/end/task/gateway and flows; C4 supports labeled element types and technology. These are editable visual subsets, not full formal notations or BPMN execution. `refine_diagram` previews quality and layout changes; `apply:true` makes a proposal. Fixed plan and specialized geometry is excluded from generic auto-layout.
+
+### Live repository architecture
+
+From the intended local Git worktree, run `zeltra-mcp --git sync-architecture` to propose an incremental update to its architecture map; `zeltra-mcp --git watch-architecture 10` repeats the check every 10 seconds until interrupted. Only tracked path groups and inferred relative JS/TS imports are mapped; this is not an exhaustive language-aware dependency analyzer. Stable repository-scoped IDs preserve unrelated board content, and changes require review. This is opt-in local CLI functionality, not an MCP filesystem crawler.
+
+### Benchmarks
+
+Run `npm run bench:workspace` for reproducible native diagram fixtures, SVG/JSON exports and large-board viewport-selection timings. See [benchmark protocol](benchmarks/README.md) for external comparisons. External product scores are not supplied or inferred from Zeltra's tests.

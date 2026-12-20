@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
-const MAGIC='zeltra-bridge-v4';
+const MAGIC='zeltra-bridge-v5';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
@@ -95,9 +95,9 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.3.0'}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.3.0',workspaceView,launchWorkspace,humanTaskUpdate}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
-  let store,session;
+  let store,session,lastLaunch=0;
   const rootReal=fs.realpathSync(root);
   function allowed(req){
     const host=req.headers.host;
@@ -118,12 +118,20 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   function call(name,args={}){
     if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
     if(name==='resolve_diff')throw fail('Human review required in Zeltra UI',403);
-    const current=store.get(),doc=structuredClone(current.doc);
+    const current=store.get();
+    if(args.expectedRevision!==undefined||args.expectedStoreId!==undefined){if(args.expectedRevision!==current.revision||args.expectedStoreId!==current.storeId)throw fail('Board revision conflict; refresh before proposing',409);}
+    if(name==='show_workspace'){
+      if(!workspaceView)throw fail('Workspace unavailable');
+      const result=workspaceView(current,args,session.port);
+      if(args.openBrowser===true){if(Date.now()-lastLaunch<2000)result.launch={requested:false,message:'A browser launch was requested recently; use the URL.'};else{lastLaunch=Date.now();result.launch=launchWorkspace?.(session.port,result.localUrl)||{requested:false};}}
+      return JSON.stringify(result);
+    }
+    const doc=structuredClone(current.doc);
     const text=runTool(doc,name,args);
     if(name==='move_agent_cursor'){
       broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
-    }else if(['propose_diagram_diff','propose_diagram'].includes(name)||(name==='auto_layout'&&args.apply===true)){
-      store.replace(doc,current.revision,current.storeId);broadcast(snapshot());
+    }else if(['propose_diagram_diff','propose_diagram','propose_typed_diagram','propose_project_plan','update_task_status'].includes(name)||(['auto_layout','refine_diagram'].includes(name)&&args.apply===true)){
+      if(name!=='update_task_status'||!JSON.parse(text).unchanged){store.replace(doc,current.revision,current.storeId);broadcast(snapshot());}
     }
     return text;
   }
@@ -144,6 +152,20 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         return json(res,200,session);
       }
       if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
+      if(url.pathname==='/api/workspace'){
+        if(!workspaceView)return json(res,404,{error:'Workspace unavailable'});
+        if(!same(req.headers.authorization,'Bearer '+browserToken)||req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-mode']!=='cors')return json(res,403,{error:'Same-origin browser workspace authorization required'});
+        if(req.method==='GET'){const args={};for(const key of ['planId','view','theme'])if(url.searchParams.has(key))args[key]=url.searchParams.get(key);return json(res,200,workspaceView(store.get(),args,session.port));}
+        if(req.method==='POST'&&humanTaskUpdate){
+          if(!String(req.headers['content-type']||'').startsWith('application/json'))return json(res,415,{error:'JSON required'});
+          const body=await readBody(req),current=store.get();
+          if(body.storeId!==current.storeId||body.revision!==current.revision)throw fail('Board changed; refresh the workspace',409);
+          const doc=structuredClone(current.doc),result=humanTaskUpdate(doc,body);
+          if(!result.unchanged){store.replace(doc,current.revision,current.storeId);broadcast(snapshot());}
+          return json(res,200,result);
+        }
+        return json(res,405,{error:'Method not allowed'});
+      }
       if(url.pathname==='/api/asset-job'){
         if(!packJobs)return json(res,404,{error:'Pack installation unavailable'});
         // UI credential + same-origin browser fetch only. Local OS processes remain trusted.

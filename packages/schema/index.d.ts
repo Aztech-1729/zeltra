@@ -57,7 +57,11 @@ export interface ZeltraAgent {
   cursor: AgentCursor;
 }
 
+export type TaskStatus='todo'|'in_progress'|'blocked'|'done';
+export type WorkflowMetadata={type:'plan',planId:string}|{type:'phase',planId:string,order:number}|{type:'task',planId:string,phaseId:string,order:number,status:TaskStatus,version:number,assignee:string,acceptance:string,dependencies:string[],evidence:string,updatedBy:string,updatedAt:number};
+
 export interface ZeltraNode {
+  workflow?: WorkflowMetadata;
   component?: ComponentSnapshot;
   id: string;
   kind: NodeKind;

@@ -27,6 +27,41 @@ export function edgePorts(a,b,edge={}){
 export function anchor(n,port,pad=6){
   return {north:[n.x+n.w/2,n.y-pad],south:[n.x+n.w/2,n.y+n.h+pad],west:[n.x-pad,n.y+n.h/2],east:[n.x+n.w+pad,n.y+n.h/2]}[port];
 }
+
+// Bounded rectilinear visibility grid for cases where 2–4 bends are
+// insufficient. Grid coordinates lie on obstacle boundaries; A* penalizes
+// bends and never accepts an intersection as a successful route.
+function gridPath(s,t,boxes,range){
+  if(boxes.length>40)return null;
+  const xs=[...new Set([s[0],t[0],range.l,range.r,...boxes.flatMap(r=>[Math.max(range.l,r.l),Math.min(range.r,r.r)])])].filter(x=>x>=range.l&&x<=range.r).sort((a,b)=>a-b);
+  const ys=[...new Set([s[1],t[1],range.t,range.b,...boxes.flatMap(r=>[Math.max(range.t,r.t),Math.min(range.b,r.b)])])].filter(y=>y>=range.t&&y<=range.b).sort((a,b)=>a-b);
+  if(xs.length*ys.length>8000)return null;
+  const cols=xs.length,rows=ys.length,point=i=>[xs[i%cols],ys[Math.floor(i/cols)]],start=ys.indexOf(s[1])*cols+xs.indexOf(s[0]),end=ys.indexOf(t[1])*cols+xs.indexOf(t[0]);
+  const blocked=new Uint8Array(cols*rows);
+  for(let i=0;i<blocked.length;i++){const [x,y]=point(i);blocked[i]=boxes.some(r=>x>r.l&&x<r.r&&y>r.t&&y<r.b)?1:0;}
+  if(blocked[start]||blocked[end])return null;
+  const heap=[],dist=new Map(),previous=new Map();
+  const push=v=>{let i=heap.length;heap.push(v);while(i){const p=(i-1)>>1;if(heap[p].f<=v.f)break;heap[i]=heap[p];i=p;}heap[i]=v;};
+  const pop=()=>{const top=heap[0],v=heap.pop();if(heap.length){let i=0;while(i*2+1<heap.length){let j=i*2+1;if(j+1<heap.length&&heap[j+1].f<heap[j].f)j++;if(heap[j].f>=v.f)break;heap[i]=heap[j];i=j;}heap[i]=v;}return top;};
+  const root=start*3+2;dist.set(root,0);push({id:root,g:0,f:len(s,t)});
+  let expansions=0;
+  while(heap.length&&expansions++<16000){
+    const current=pop();if(dist.get(current.id)!==current.g)continue;
+    const at=Math.floor(current.id/3),axis=current.id%3;
+    if(at===end){const path=[];let id=current.id;while(id!==undefined){path.push(point(Math.floor(id/3)));id=previous.get(id);}return simplify(path.reverse());}
+    const x=at%cols,y=Math.floor(at/cols),choices=[[x-1,y,0],[x+1,y,0],[x,y-1,1],[x,y+1,1]],a=point(at);
+    for(const [nx,ny,dir] of choices){
+      if(nx<0||ny<0||nx>=cols||ny>=rows)continue;
+      const index=ny*cols+nx;if(blocked[index])continue;const b=point(index);
+      if(!clear(a,b,boxes))continue;
+      const id=index*3+dir,g=current.g+len(a,b)+(axis!==2&&axis!==dir?18:0);
+      if(g>=(dist.get(id)??Infinity))continue;
+      dist.set(id,g);previous.set(id,current.id);push({id,g,f:g+len(b,t)});
+    }
+  }
+  return null;
+}
+
 const cache=new Map();
 export function routeOrthogonal(a,b,edge,nodeMap){
   const ports=edgePorts(a,b,edge),start=anchor(a,ports.from),end=anchor(b,ports.to);
@@ -34,7 +69,7 @@ export function routeOrthogonal(a,b,edge,nodeMap){
   const minX=Math.min(s[0],t[0]),maxX=Math.max(s[0],t[0]),minY=Math.min(s[1],t[1]),maxY=Math.max(s[1],t[1]);
   // Limit candidates to nearby obstacles; retain all boxes intersecting the
   // corridor so we never claim a clear path when it crosses a nearby node.
-  const margin=80,boxes=[];
+  const margin=240,boxes=[];
   for(const n of nodeMap.values()){
     if(n.kind==='frame'||n.kind==='freehand'||n.diff?.state==='deleted')continue;
     const r=rect(n);
@@ -73,6 +108,7 @@ export function routeOrthogonal(a,b,edge,nodeMap){
       consider([s,[s[0],y],[x,y],[x,t[1]],t]);
     }
   }
+  if(!best){const p=gridPath(s,t,boxes,{l:minX-margin,r:maxX+margin,t:minY-margin,b:maxY+margin});if(p)consider(p);}
   const result={points:best||simplify([start,s,[t[0],s[1]],t,end]),clear:!!best,ports};
   if(key.length<16000){if(cache.size>=512)cache.delete(cache.keys().next().value);cache.set(key,result);}
   return result;

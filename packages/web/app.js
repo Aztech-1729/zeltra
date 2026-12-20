@@ -1,3 +1,4 @@
+import {worldViewport,visibleNode,visibleEdge} from '../engine/viewport.js';
 import {contextualSuggestions} from '../components/suggestions.js';
 import {mountStudio} from './studio.js';
 import {CORE,exactComponent,nodeFromComponent} from '../components/catalog.js';
@@ -373,6 +374,7 @@ function draw() {
     : { nodes: state.doc.nodes, edges: state.doc.edges };
 
   const nodeMap = new Map(viewState.nodes.map((n) => [n.id, n]));
+  const visible=worldViewport(state.camera,innerWidth,innerHeight);
   const onImageLoad = () => requestRender();
 
   ctx.save();
@@ -382,17 +384,18 @@ function draw() {
 
   // Frames behind
   for (const n of viewState.nodes) {
-    if (n.kind === 'frame') {
+    if (n.kind === 'frame'&&visibleNode(n,visible)) {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
   }
   // Edges
   for (const e of viewState.edges) {
+    if(!visibleEdge(e,nodeMap,visible))continue;
     renderEdge(ctx, e, nodeMap, { isDark: dark, isSelected: e.id === state.selectedEdgeId && state.replayStep === null });
   }
   // Foreground Nodes
   for (const n of viewState.nodes) {
-    if (n.kind !== 'frame') {
+    if (n.kind !== 'frame'&&visibleNode(n,visible)) {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
   }
@@ -714,6 +717,7 @@ function pasteClipboard(targetWorld = null) {
     return createNode({
       ...structuredClone(n),
       id: newId,
+      workflow: undefined, // copied cards are visuals, not duplicate live task IDs
       groupId: newGroup,
       locked: false,
       x: snap(n.x + dx),
@@ -1018,6 +1022,8 @@ contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
 
 // UI Update
 function updateUI() {
+  const planCount=state.doc.nodes.filter(n=>n.workflow?.type==='plan'&&n.workflow.planId===n.id).length;
+  const planLink=document.getElementById('studio-workspace');if(planLink){planLink.title=planCount+' project plans · open live workspace';planLink.setAttribute('aria-label',planLink.title);}
   const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
   if(boardName)boardName.textContent=state.doc.title;
   if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
@@ -1038,7 +1044,7 @@ function updateUI() {
   const replayList = document.getElementById('replay-list');
   replayList.innerHTML = '';
   for (const h of state.doc.history) {
-    const ag = state.doc.agents.find((a) => a.id === h.agentId) || { role: 'Human', color: '#64748b' };
+    const ag = state.doc.agents.find((a) => a.id === h.agentId) || { role: h.agentId?.startsWith('agent:')?h.agentId.slice(6):'Human', color: '#64748b' };
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `step-card${curr === h.step ? ' active' : ''}`;
@@ -2040,7 +2046,7 @@ async function connectMCP() {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
     const session = await response.json();
-    if (session.service !== 'zeltra-bridge-v4' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    if (session.service !== 'zeltra-bridge-v5' || typeof session.token !== 'string') throw Error('Invalid bridge');
     if(typeof session.version==='string'){window.ZeltraAI.version=session.version;const pill=document.querySelector('.version-pill');if(pill)pill.textContent='v'+session.version;}
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
     state.ws = ws;
@@ -2230,7 +2236,7 @@ function smartStyleBoard(){
 function layoutStudioBoard(){
   if(!canEdit())return;
   const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
-  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&!n.workflow&&!n.id.startsWith('typed:')&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
   if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
   try{
     const selected=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!selected.has(n.id));
@@ -2245,7 +2251,7 @@ function layoutStudioBoard(){
 function polishStudioDiagram(){
   if(!canEdit())return;
   const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
-  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&!n.workflow&&!n.id.startsWith('typed:')&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
   if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
   try{
     const ids=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!ids.has(n.id));

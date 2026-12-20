@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createDocument,validateDocument} from '../schema/index.js';
+import {compileProjectPlan,projectPlans,updateTaskStatus,projectPlanMarkdown} from './workflow.js';
+import {proposeAddNode,resolveAllDiffs,buildStateAtStep} from '../engine/diff.js';
+import {mergeBoards} from '../engine/merge.js';
+import {exportToSVG} from '../engine/exporter.js';
+const spec={planId:'release',title:'Release project',description:'Deliver a tested release.',phases:[{id:'build',title:'Build',tasks:[{id:'api',title:'Implement API',acceptance:'Tests pass'},{id:'ui',title:'Implement UI',dependsOn:['api']}]},{id:'ship',title:'Ship',tasks:[{id:'test',title:'Verify end to end',dependsOn:['ui']}]}]};
+function fixture(accept=true){const d=createDocument({boardId:'plan-board'}),p=compileProjectPlan(spec,d);for(const n of p.nodes)proposeAddNode(d,n,{diffGroupId:p.planId});if(accept)resolveAllDiffs(d,'accept');return d;}
+const api='plan:release:task:api',ui='plan:release:task:ui';
+test('native project plan remains a human-reviewed proposal with dependency-aware progress and persisted history',()=>{
+ const d=fixture(false);assert.equal(projectPlans(d,'release').active,false);assert.throws(()=>updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0,evidence:'Tests passed'}),/committed/);
+ resolveAllDiffs(d,'accept');assert.equal(projectPlans(d,'release').total,3);assert.equal(projectPlans(d,'release').percent,0);
+ assert.throws(()=>updateTaskStatus(d,{taskId:ui,status:'done',expectedVersion:0,evidence:'UI passed'}),/prerequisite/);
+ assert.throws(()=>updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0}),/evidence/);
+ const result=updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0,evidence:'npm test: 42 passed',agentId:'worker'});assert.equal(result.percent,33);assert.equal(result.reportedBy,'agent:worker');
+ assert.throws(()=>updateTaskStatus(d,{taskId:api,status:'todo',expectedVersion:0}),/version conflict/);
+ const saved=validateDocument(JSON.parse(JSON.stringify(d)));assert.ok(saved.ok,saved.errors?.join('; '));assert.equal(projectPlans(saved.document,'release').counts.done,1);
+ assert.equal(buildStateAtStep(d,d.history.length).nodes.find(n=>n.id===api).workflow.status,'done');
+ assert.match(exportToSVG(d,{isDark:false}),/>DONE</);
+ updateTaskStatus(d,{taskId:ui,status:'done',expectedVersion:0,evidence:'Human checked'},{actor:'human'});
+ assert.throws(()=>updateTaskStatus(d,{taskId:api,status:'todo',expectedVersion:1}),/dependent/);
+});
+test('invalid IDs, cyclic dependencies and overlapping concurrent status writes are rejected',()=>{
+ const d=fixture(),bad=structuredClone(spec);bad.phases[0].tasks[0].dependsOn=['ui'];assert.throws(()=>compileProjectPlan(bad,createDocument()),/Cyclic/);
+ assert.throws(()=>compileProjectPlan(spec,d),/already exists/);
+ const local=structuredClone(d),remote=structuredClone(d);
+ updateTaskStatus(local,{taskId:api,status:'in_progress',expectedVersion:0});
+ updateTaskStatus(remote,{taskId:api,status:'blocked',expectedVersion:0,evidence:'Missing input'});
+ assert.equal(mergeBoards(d,local,remote).ok,false);
+ const unsafe=structuredClone(d);unsafe.nodes.find(n=>n.id===api).workflow.status='invalid';assert.equal(validateDocument(unsafe).ok,false);
+});
+
+
+test('exported markdown checklist records completed tasks and evidence safely',()=>{
+ const d=fixture();updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0,evidence:'<script>checked</script>'});
+ const md=projectPlanMarkdown(projectPlans(d,'release'));assert.match(md,/- \[x\] \*\*Implement API\*\*/);assert.match(md,/- \[ \] \*\*Implement UI\*\*/);assert.ok(md.includes('&lt;script&gt;checked&lt;/script&gt;'));assert.ok(!md.includes('<script>'));
+});

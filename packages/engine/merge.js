@@ -32,6 +32,7 @@ export function mergeBoards(base,local,remote) {
     if(equal(l,r))return clone(l);
     if(equal(l,b))return clone(r);
     if(equal(r,b))return clone(l);
+    if(p.endsWith('.workflow'))return reject(p,'both sides changed task workflow state');
     if(p.endsWith('.component'))return reject(p,'both sides changed the component identity');
     if(plain(b)&&plain(l)&&plain(r)){
       const entries=[];

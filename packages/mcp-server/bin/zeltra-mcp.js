@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
 import { runGitCommand } from './git.js';
-import { repositoryArchitecture } from './architecture.js';
+import { repositoryArchitecture,buildArchitectureProposal } from './architecture.js';
+import {WORKSPACE_TOOLS,createWorkspaceView,launchWorkspace,workspaceResource,readWorkspaceResource,workspaceToolResult} from './workspace.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -24,6 +25,8 @@ const schemaMod = await import(isBundled ? '../vendor/schema/index.js' : '../../
 const registryMod=await import(isBundled?'../vendor/components/registry.js':'../../components/registry.js');
 const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
 const professionalMod=await import(isBundled?'../vendor/components/professional.js':'../../components/professional.js');
+const workflowMod=await import(isBundled?'../vendor/components/workflow.js':'../../components/workflow.js');
+const workspaceView=createWorkspaceView(workflowMod,engineMod);
 const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
 if(isBundled&&process.env.ZELTRA_TEST_MINIMAL_ASSETS!=='1'&&!fs.existsSync(path.join(vendorRoot,'components','native-assets.zasset')))throw Error('Installed Zeltra package is missing its native component archive; reinstall Zeltra.');
 const registry=registryMod.createRegistry();
@@ -33,6 +36,7 @@ const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, propo
 // MCP Tool Definitions
 const TOOLS = [
   ...componentMod.COMPONENT_TOOLS,
+  ...WORKSPACE_TOOLS,
   {
     name: 'get_board',
     description: 'Read the full .zeltra.json document (nodes, edges, agents, pending diffs, spatialPrompts).',
@@ -51,6 +55,8 @@ const TOOLS = [
       properties: {
         agentId: { type: 'string', description: 'e.g. agt_planner, agt_arch, agt_reviewer' },
         diffGroupId: { type: 'string' },
+        expectedRevision:{type:'integer',minimum:0},
+        expectedStoreId:{type:'string'},
         design: {type:'string',enum:['professional','sketch']},
         theme: {type:'string',enum:['auto','light','dark']},
         layout: {type:'string',enum:['automatic','manual']},
@@ -105,6 +111,17 @@ const TOOLS = [
 ];
 
 function handleToolCall(doc, name, args = {}) {
+  if(name==='propose_project_plan'){
+    const plan=workflowMod.compileProjectPlan(args,doc),opts={agentId:args.agentId||'agt_planner',reason:args.reason||'Project plan proposed by agent',diffGroupId:plan.planId};
+    for(const n of plan.nodes)proposeAddNode(doc,n,opts);
+    return JSON.stringify({ok:true,planId:plan.planId,taskCount:plan.taskCount,phaseCount:plan.phaseCount,added:plan.nodes.map(n=>n.id),reviewRequired:true,next:'Call show_workspace with this planId; wait for human approval before status updates.'});
+  }
+  if(name==='get_project_plan')return JSON.stringify(workflowMod.projectPlans(doc,args.planId));
+  if(name==='export_project_plan'){
+    if(typeof args.planId!=='string')throw Error('planId is required');
+    const p=workflowMod.projectPlans(doc,args.planId);if(args.format===undefined||args.format==='markdown')return workflowMod.projectPlanMarkdown(p);if(args.format==='json')return JSON.stringify(p,null,2);throw Error('Invalid plan export format');
+  }
+  if(name==='update_task_status')return JSON.stringify(workflowMod.updateTaskStatus(doc,args));
   if(componentMod.COMPONENT_TOOLS.some(t=>t.name===name))return componentMod.handleComponentTool(doc,name,args,registry,engineMod);
   if (name === 'get_board') {
     return JSON.stringify(doc, null, 2);
@@ -174,7 +191,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, workspaceView,launchWorkspace,humanTaskUpdate:(doc,args)=>workflowMod.updateTaskStatus(doc,args,{actor:'human'}), packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
   try {
     session = await candidate.start();
     bridge = candidate;
@@ -216,6 +233,17 @@ if(assetIndex>=0){
     const result=await runGitCommand(process.argv.slice(gitIndex+1),{
       validateDocument:schemaMod.validateDocument,mergeBoards:engineMod.mergeBoards,
       architecture:root=>repositoryArchitecture(root,schemaMod),
+      syncArchitecture:async root=>{
+        const s=await ensureSession(),base='http://127.0.0.1:'+s.port,headers={Authorization:'Bearer '+s.token,'Content-Type':'application/json'};
+        const read=await fetch(base+'/api/board',{headers,signal:AbortSignal.timeout(5000)});
+        if(!read.ok)throw Error('Cannot read shared board');
+        const current=await read.json(),source=repositoryArchitecture(root,schemaMod);
+        const next=buildArchitectureProposal(current.doc,source,root,professionalMod.professionalNode);
+        if(!next.count)return {ok:true,scope:next.scope,changes:0,message:'Architecture already current'};
+        const response=await fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name:'propose_diagram_diff',args:{...next.proposal,expectedRevision:current.revision,expectedStoreId:current.storeId}}),signal:AbortSignal.timeout(10000)});
+        const result=await response.json();if(!response.ok)throw Error(result.error||'Architecture proposal failed');
+        return {ok:true,scope:next.scope,changes:next.count,reviewRequired:true,boardUrl:base+'/'};
+      },
       getBoard:async()=>{
         const s=await ensureSession();
         if(bridge)return JSON.parse(bridge.call('get_board'));
@@ -255,12 +283,20 @@ if (SERVE_MODE) {
       const {id,method,params}=msg;
       if (id===undefined) return;
       try {
-        if (method==='initialize') reply(id,{protocolVersion:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}}});
+        if (method==='initialize') {
+          const requested=params?.protocolVersion;
+          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{},resources:{},extensions:{'io.modelcontextprotocol/ui':{}}},instructions:'For complete project plans use propose_project_plan, then show_workspace. Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
+        }
+        else if(method==='resources/list')reply(id,{resources:[workspaceResource(PACKAGES_ROOT)]});
+        else if(method==='resources/read'){
+          try{reply(id,{contents:[readWorkspaceResource(PACKAGES_ROOT,params?.uri)]});}
+          catch(err){fail(id,-32602,err.message);}
+        }
         else if (method==='ping') reply(id,{});
         else if (method==='tools/list') reply(id,{tools:TOOLS});
         else if (method==='tools/call') {
           if (!TOOLS.some(t=>t.name===params?.name)) return fail(id,-32602,'Unknown tool');
-          try { reply(id,{content:[{type:'text',text:await tool(params.name,params.arguments??{})}]}); }
+          try { const text=await tool(params.name,params.arguments??{});reply(id,params.name==='show_workspace'?workspaceToolResult(text):{content:[{type:'text',text}]}); }
           catch (err) { reply(id,{isError:true,content:[{type:'text',text:err.message}]}); }
         } else fail(id,-32601,'Method not found');
       } catch(err) { fail(id,-32603,err.message); }

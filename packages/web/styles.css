@@ -1131,3 +1131,6 @@ body.studio-library-open .timeline-bar{left:calc((100vw - min(370px,31vw) + 72px
 #component-suggestion-target{width:100%;min-width:0;color:var(--text);background:var(--panel-solid);border:1px solid var(--border);border-radius:7px;font:500 .73rem var(--font-sans);padding:6px}.suggestion-empty{display:block;line-height:1.45}
 
 .export-design-options{display:grid;gap:9px;margin:10px 0 13px;font-size:.78rem;color:var(--text-muted)}.export-design-options label{display:flex;align-items:center;justify-content:space-between;gap:10px}.export-design-options select{max-width:180px;padding:6px 8px;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:7px}
+
+/* Workspace navigation uses the same visual treatment as the rail buttons. */
+.studio-rail a.studio-rail-button{text-decoration:none;color:inherit;box-sizing:border-box}

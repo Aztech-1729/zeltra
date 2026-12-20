@@ -1,0 +1,7 @@
+export const specs=[
+ {diagramType:'sequence',diagramId:'seq',title:'Request lifecycle',participants:[{id:'client',title:'Client'},{id:'api',title:'API'},{id:'db',title:'Database'}],messages:[{from:'client',to:'api',label:'GET /items'},{from:'api',to:'db',label:'Query items'},{from:'db',to:'api',label:'Rows',kind:'return'}]},
+ {diagramType:'erd',diagramId:'erd',title:'Commerce data',entities:[{id:'u',title:'User',fields:[{name:'id',type:'uuid',pk:true}]},{id:'o',title:'Order',fields:[{name:'user_id',type:'uuid',fk:true}]}],relationships:[{from:'u',to:'o',fromCardinality:'1',toCardinality:'0..*'}]},
+ {diagramType:'uml',diagramId:'class',title:'Domain objects',classes:[{id:'a',title:'Repository',fields:['- db: DB'],methods:['+ find(id): User']},{id:'b',title:'Service',methods:['+ getUser(): User']}],relationships:[{from:'b',to:'a',kind:'dependency'}]},
+ {diagramType:'bpmn',diagramId:'process',title:'Release workflow',lanes:[{id:'dev',title:'Developer'},{id:'qa',title:'QA'}],steps:[{id:'s',title:'Start',kind:'start',lane:'dev'},{id:'t',title:'Build',kind:'task',lane:'dev'},{id:'g',title:'Pass?',kind:'gateway',lane:'qa'},{id:'e',title:'End',kind:'end',lane:'qa'}],flows:[{from:'s',to:'t'},{from:'t',to:'g'},{from:'g',to:'e',label:'Yes'}]},
+ {diagramType:'c4',diagramId:'c4',title:'System context',elements:[{id:'u',title:'Customer',kind:'person'},{id:'s',title:'Store',kind:'system',technology:'Web app'}],relationships:[{from:'u',to:'s',label:'Uses'}]}
+];

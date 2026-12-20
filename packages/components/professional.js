@@ -88,10 +88,10 @@ export function professionalLayout(nodes,edges,{direction='auto',origin={x:0,y:0
   if(!Number.isFinite(origin.x)||!Number.isFinite(origin.y))throw Error('Invalid diagram origin');
   if(!nodes.length)return {nodes:[],direction:'LR',candidates:[]};
   const dag=acyclicEdges(nodes,edges),dirs=direction==='auto'?['LR','TB']:[direction],candidates=[];
-  for(const d of dirs)for(const gap of [100,150]){
-    const positions=new Map(layoutGraph(nodes,dag,{direction:d,gap,laneGap:64,origin:{x:0,y:0}}).map(p=>[p.id,p]));
+  for(const d of dirs)for(const gap of [100,150])for(const refineOrder of [false,true]){
+    const positions=new Map(layoutGraph(nodes,dag,{direction:d,gap,laneGap:64,origin:{x:0,y:0},refineOrder}).map(p=>[p.id,p]));
     const placed=nodes.map(n=>({...n,...positions.get(n.id)})),s=score(placed,edges);
-    candidates.push({direction:d,gap,nodes:placed,...s});
+    candidates.push({direction:d,gap,refineOrder,nodes:placed,...s});
   }
   candidates.sort((a,b)=>a.cost-b.cost||a.direction.localeCompare(b.direction)||a.gap-b.gap);
   const best=candidates[0],b=bounds(best.nodes);
@@ -107,6 +107,9 @@ export function auditPresentation(nodes,edges){
   // Bound route analysis; report omitted analysis explicitly on huge boards.
   const routingChecked=nodes.length<=100&&edges.length<=200;
   if(routingChecked)for(const e of edges){if(e.routing==='elbow'&&map.has(e.from)&&map.has(e.to)){const g=getEdgeGeometry(e,map);if(g&&g.clear===false)add('routing-fallback',e.id);}}
-  return {ok:issues.length===0,issues,metrics:{nodes:nodes.length,edges:edges.length,presentationCards:nodes.filter(isPresentation).length,routingChecked},truncated:base.truncated||issues.length>=100};
+  // Crossing estimate is advisory: a pair of straight center-to-center
+  // segments can cross even when orthogonal routing resolves the crossing.
+  const estimate=nodes.length&&edges.length<=250?score(nodes,edges):null;
+  return {ok:issues.length===0,issues,metrics:{nodes:nodes.length,edges:edges.length,presentationCards:nodes.filter(isPresentation).length,routingChecked,estimatedCrossings:estimate?.crossings??null,aspectRatio:estimate?.aspectRatio??null},truncated:base.truncated||issues.length>=100};
 }
 export function diagramBounds(nodes){return nodes.length?bounds(nodes):{x:0,y:0,w:0,h:0};}

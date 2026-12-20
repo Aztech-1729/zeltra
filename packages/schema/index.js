@@ -1,3 +1,4 @@
+import {validWorkflow} from './workflow.js';
 // @zeltra/schema — Zero-dependency .zeltra.json schema, factories, and validator
 // Shared cleanly between browser (@zeltra/web), engine (@zeltra/engine), and MCP server (@zeltra/mcp-server).
 
@@ -62,6 +63,7 @@ export function createNode(partial = {}) {
     h: Number.isFinite(partial.h) ? partial.h : defaults.h,
     label: partial.label ?? '',
     component: partial.component == null ? undefined : componentSnapshot(partial.component),
+    workflow: partial.workflow==null?undefined:structuredClone(partial.workflow),
     src: typeof partial.src === 'string' ? partial.src : undefined,
     locked: partial.locked === true ? true : undefined,
     groupId: typeof partial.groupId === 'string' && partial.groupId.length > 0 ? partial.groupId : undefined,
@@ -175,7 +177,7 @@ export function validateDocument(input) {
     if (d.previous != null) {
       if (!object(d.previous)) bad(p+'.previous','expected object');
       else {
-        const allowed = ['kind','x','y','w','h','label','component','src','locked','groupId','points','seed','style','from','to','routing','fromPort','toPort','arrowStart','arrowEnd'];
+        const allowed = ['kind','x','y','w','h','label','component','workflow','src','locked','groupId','points','seed','style','from','to','routing','fromPort','toPort','arrowStart','arrowEnd'];
         if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
         checkItem(d.previous,p+'.previous',true);
       }
@@ -188,6 +190,7 @@ export function validateDocument(input) {
     for (const k of ['x','y']) if (n[k] !== undefined && !coord(n[k])) bad(p+'.'+k,'invalid coordinate');
     for (const k of ['w','h']) if (n[k] !== undefined && (!coord(n[k]) || n[k] <= 0 || n[k] > 50000)) bad(p+'.'+k,'invalid size');
     if (n.label !== undefined && !textOK(n.label)) bad(p+'.label','invalid text');
+    if(n.workflow!=null&&!validWorkflow(n.workflow))bad(p+'.workflow','invalid project workflow metadata');
     if (n.component != null && !validateComponent(n.component)) bad(p+'.component','invalid or unsafe component');
     if (n.src !== undefined && !imageSrcOK(n.src)) bad(p+'.src','invalid or unsafe image src');
     if (n.locked !== undefined && typeof n.locked !== 'boolean') bad(p+'.locked','expected boolean');

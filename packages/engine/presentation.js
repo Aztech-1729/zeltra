@@ -1,3 +1,4 @@
+import {WORKFLOW_LABELS,WORKFLOW_COLORS} from '../schema/workflow.js';
 // Native editable presentation cards. A single geometry model drives Canvas,
 // PNG and SVG; all copy remains ordinary node.label text, not raster artwork.
 import {fitText,wrapLines,estimateWidth,SANS} from './typography.js';
@@ -9,11 +10,11 @@ const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 export function isPresentation(n){return ['card','heading','note','badge'].includes(n?.style?.presentation)&&['rectangle','text','sticky'].includes(n.kind);}
 export function cardCopy(n){
   const [title='',...rest]=String(n.label??'').split('\n');
-  return {title:title.trim(),body:rest.join('\n').trim(),eyebrow:String(n.style?.eyebrow||'').trim().toUpperCase()};
+  return {title:title.trim(),body:rest.join('\n').trim(),eyebrow:n.workflow?.type==='task'?(WORKFLOW_LABELS[n.workflow.status]||'TO DO'):String(n.style?.eyebrow||'').trim().toUpperCase()};
 }
 export function presentationPalette(n,isDark=false){
   const s=n.style||{},dark=s.theme==='dark'||s.theme!=='light'&&isDark;
-  const accent=validAccent(s.accent)?s.accent:ACCENTS.blue;
+  const accent=n.workflow?.type==='task'?(WORKFLOW_COLORS[n.workflow.status]||ACCENTS.slate):validAccent(s.accent)?s.accent:ACCENTS.blue;
   // Tinted accents stay separate from text; headings meet high contrast.
   return {dark,accent,fill:dark?'#182437':'#ffffff',border:dark?'#34445d':'#d8e0eb',ink:dark?'#f1f5ff':'#15233b',muted:dark?'#b8c5d8':'#59677a',eyebrow:dark?'#c7d7f2':accent,iconBg:dark?'#edf3ff':'#edf3fb',note:dark?'#302b21':'#fff8e6'};
 }
