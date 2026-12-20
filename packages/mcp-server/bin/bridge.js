@@ -137,23 +137,41 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     try{socket.write(encodeFrame(payload));}catch{clients.delete(socket);socket.destroy();}
   }
   const snapshot=(extra={})=>({type:'doc_update',...store.get(),...extra});
-  function recordCursor(agentId,x,y){
+  const AGENT_ID_RE=/^[A-Za-z0-9_.:-]{1,48}$/;
+  const HEX_COLOR_RE=/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+  const cleanText=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,max):undefined;
+  function recordCursor(agentId,x,y,meta={}){
     const ts=Date.now();
     for(const [k,v] of liveCursors)if(ts-v.ts>CURSOR_TTL_MS)liveCursors.delete(k);
+    if(meta.active===false){
+      liveCursors.delete(agentId);
+      return {ts,active:false};
+    }
+    const prev=liveCursors.get(agentId)||{};
     if(!liveCursors.has(agentId)&&liveCursors.size>=MAX_LIVE_CURSORS){
       const oldest=liveCursors.keys().next().value;
       if(oldest!==undefined)liveCursors.delete(oldest);
     }
     liveCursors.delete(agentId);
-    liveCursors.set(agentId,{x,y,ts});
-    return ts;
+    const entry={
+      x,y,ts,active:true,
+      ...(meta.role!==undefined?{role:meta.role}:prev.role!==undefined?{role:prev.role}:{}),
+      ...(meta.color!==undefined?{color:meta.color}:prev.color!==undefined?{color:prev.color}:{}),
+      ...(meta.label!==undefined?{label:meta.label}:prev.label!==undefined?{label:prev.label}:{}),
+    };
+    liveCursors.set(agentId,entry);
+    return entry;
   }
   function sendActiveCursors(socket){
     if(!liveCursors.size)return;
-    const now=Date.now(),agents=store.get().doc.agents||[];
+    const now=Date.now();
     for(const [agentId,cur] of liveCursors){
-      if(now-cur.ts>CURSOR_TTL_MS||!agents.some(a=>a.id===agentId)){liveCursors.delete(agentId);continue;}
-      send(socket,{type:'cursor_move',agentId,x:cur.x,y:cur.y,ts:cur.ts});
+      if(now-cur.ts>CURSOR_TTL_MS||cur.active===false){liveCursors.delete(agentId);continue;}
+      const msg={type:'cursor_move',agentId,x:cur.x,y:cur.y,ts:cur.ts,active:true};
+      if(cur.role)msg.role=cur.role;
+      if(cur.color)msg.color=cur.color;
+      if(cur.label)msg.label=cur.label;
+      send(socket,msg);
     }
   }
   function broadcast(obj){
@@ -187,11 +205,26 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       return JSON.stringify(result);
     }
     if(name==='move_agent_cursor'){
-      if(typeof args.agentId!=='string'||!(current.doc.agents||[]).some(a=>a.id===args.agentId))throw fail('Unknown agent');
+      if(typeof args.agentId!=='string'||!AGENT_ID_RE.test(args.agentId))throw fail('Invalid agentId');
       if(!validCursor(args))throw fail('Invalid cursor coordinates');
-      const ts=recordCursor(args.agentId,args.x,args.y);
-      broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y,ts});
-      return JSON.stringify({ok:true});
+      if(args.color!==undefined&&(typeof args.color!=='string'||!HEX_COLOR_RE.test(args.color.trim())))throw fail('Invalid cursor color; expected #rgb or #rrggbb');
+      if(args.active!==undefined&&typeof args.active!=='boolean')throw fail('Invalid cursor active flag');
+      const role=cleanText(args.role,32);
+      const label=cleanText(args.label,40);
+      const color=args.color!==undefined?args.color.trim().toLowerCase():undefined;
+      const meta={
+        ...(role!==undefined?{role}:{}),
+        ...(color!==undefined?{color}:{}),
+        ...(label!==undefined?{label}:{}),
+        active:args.active!==false,
+      };
+      const entry=recordCursor(args.agentId,args.x,args.y,meta);
+      const msg={type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y,ts:entry.ts,active:entry.active};
+      if(entry.role)msg.role=entry.role;
+      if(entry.color)msg.color=entry.color;
+      if(entry.label)msg.label=entry.label;
+      broadcast(msg);
+      return JSON.stringify({ok:true,agentId:args.agentId,active:entry.active,...(entry.role?{role:entry.role}:{}),...(entry.color?{color:entry.color}:{})});
     }
     const doc=structuredClone(current.doc);
     const text=runTool(doc,name,args);

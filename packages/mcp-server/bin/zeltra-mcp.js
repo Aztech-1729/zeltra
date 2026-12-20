@@ -73,14 +73,18 @@ const TOOLS = [
   },
   {
     name: 'move_agent_cursor',
-    description: 'Broadcast live named AI cursor movement to connected browser boards.',
+    description: 'Broadcast live named AI cursor movement to connected browser boards. Any AI agent can pass its own agentId, custom role, hex color, and status label to create its own live cursor dynamically (pass active:false to dismiss).',
     inputSchema: {
       type: 'object',
       required: ['agentId', 'x', 'y'],
       properties: {
-        agentId: { type: 'string' },
+        agentId: { type: 'string', description: 'Any unique agent ID (e.g. agt_sec, claude-code, cursor_ui)' },
         x: { type: 'number' },
         y: { type: 'number' },
+        role: { type: 'string', description: 'Optional custom display name (up to 32 chars, e.g. Security Auditor)' },
+        color: { type: 'string', description: 'Optional safe hex color (e.g. #f43f5e, #06b6d4, #facc15)' },
+        label: { type: 'string', description: 'Optional live status text shown on the cursor pill (up to 40 chars)' },
+        active: { type: 'boolean', description: 'Set false to hide/dismiss this cursor' },
       },
     },
   },
