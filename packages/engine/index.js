@@ -7,3 +7,5 @@ export * from './merge.js';
 export * from './interop.js';
 export * from './component-render.js';
 export * from './router.js';
+export * from './typography.js';
+export * from './presentation.js';

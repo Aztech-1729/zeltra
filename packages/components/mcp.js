@@ -1,3 +1,4 @@
+import {professionalNode,professionalLayout,auditPresentation} from './professional.js';
 import {contextualSuggestions} from './suggestions.js';
 // Tool definitions and execution shared across stdio and loopback HTTP.
 import {componentSummary,nodeFromComponent} from './catalog.js';
@@ -7,6 +8,8 @@ import {searchTemplates} from './templates.js';
 import {validateComponent,componentSnapshot} from '../schema/vector.js';
 const string={type:'string'},num={type:'number'},bool={type:'boolean'},arr={type:'array',items:{type:'object'}};
 const def=(name,description,properties={},required=[])=>({name,description,inputSchema:{type:'object',properties,required}});
+const designProps={design:{type:'string',enum:['professional','sketch'],description:'Professional is the default; sketch preserves traditional appearance'},theme:{type:'string',enum:['auto','light','dark']},title:string,subtitle:string,kicker:string,footer:string};
+const nodeSpec={type:'array',items:{type:'object',properties:{id:string,component:string,title:string,body:string,eyebrow:string,role:string,accent:string,label:string,kind:string,x:num,y:num,w:num,h:num},required:['id']}};
 const searchProps={query:string,category:string,pack:string,limit:num,offset:num};
 const reviewProps={agentId:string,reason:string,diffGroupId:string};
 export const COMPONENT_TOOLS=[
@@ -14,8 +17,8 @@ def('search_components','Search installed semantic cards and vector icons. Retur
 def('resolve_components','Resolve up to 50 names or IDs; ambiguous results require selection; explicit category may provide a generic fallback.',{queries:{type:'array',items:{anyOf:[string,{type:'object',properties:{query:string,category:string},required:['query']}]}}},['queries']),
 def('get_component','Get the full safe portable vector and metadata for one installed component ID.',{id:string},['id']),
 def('list_component_packs','List installed packs, available version-pinned upstream collections, licenses, and counts. Does not download.',{}),
-def('propose_diagram','Propose a structured graph or built-in template, including semantic component IDs and automatic layout. Human review required.',{nodes:arr,edges:arr,template:string,direction:{type:'string',enum:['LR','TB']},layout:{type:'string',enum:['automatic','manual']},origin:{type:'object',properties:{x:num,y:num}},...reviewProps}),
-def('auto_layout','Preview layered layout positions; apply=true submits reviewable coordinate proposals, never auto-approves.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['LR','TB']},apply:bool,...reviewProps}),
+def('propose_diagram','Preferred tool for complete diagrams. Produces polished presentation cards with title/body hierarchy, brand icons, automatic sizing, multiple layout candidates and quality checks. Use title/body/eyebrow/role; avoid manual coordinates. Human review required.',{...designProps,nodes:nodeSpec,edges:arr,template:string,direction:{type:'string',enum:['auto','LR','TB']},layout:{type:'string',enum:['automatic','manual']},origin:{type:'object',properties:{x:num,y:num}},...reviewProps}),
+def('auto_layout','Preview layered layout positions; apply=true submits reviewable coordinate proposals, never auto-approves.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['auto','LR','TB']},polish:bool,theme:{type:'string',enum:['auto','light','dark']},apply:bool,...reviewProps}),
 def('validate_diagram','Inspect current or supplied diagram for overlaps, duplicate IDs, invalid geometry, unsafe vector snapshots, and dangling connectors.',{nodes:arr,edges:arr}),
 def('suggest_components','Suggest installed components by text/category, or explain contextual next steps for an existing nodeId. Suggestions are not automatically inserted.',{...searchProps,nodeId:string}),
 def('search_templates','Find editable starter graphs by search/category; pass template ID to propose_diagram.',{query:string,category:string})
@@ -33,7 +36,7 @@ export function handleComponentTool(doc,name,args,registry,engine){
   }
   if(name==='search_templates')return json(searchTemplates(args.query,args.category));
   if(name==='validate_diagram'){
-    const nodes=args.nodes??doc.nodes,edges=args.edges??doc.edges,result=inspectDiagram(nodes,edges);
+    const nodes=args.nodes??doc.nodes,edges=args.edges??doc.edges,result=auditPresentation(nodes,edges);
     for(const n of nodes){if(n.component&&!validateComponent(n.component)&&result.issues.length<100)result.issues.push({type:'unsafe-or-missing-component',id:n.id});}
     result.ok=result.issues.length===0;return json(result);
   }
@@ -42,7 +45,7 @@ export function handleComponentTool(doc,name,args,registry,engine){
     const graph=compileDiagram(args,{registry,existing:doc});
     const added=graph.nodes.map(n=>engine.proposeAddNode(doc,n,opts).id);
     const edges=graph.edges.map(e=>engine.proposeAddEdge(doc,e,opts).id);
-    return json({ok:true,added,edges,warnings:graph.warnings,reviewRequired:true});
+    return json({ok:true,added,edges,warnings:graph.warnings,quality:graph.quality,design:graph.design,layout:graph.layout,reviewRequired:true});
   }
   if(name==='auto_layout'){
     if(args.nodeIds!==undefined&&(!Array.isArray(args.nodeIds)||args.nodeIds.length>1000))throw Error('Invalid nodeIds');
@@ -50,9 +53,12 @@ export function handleComponentTool(doc,name,args,registry,engine){
     const nodes=doc.nodes.filter(n=>selected.has(n.id));
     if(!nodes.length||nodes.length!==selected.size||nodes.some(n=>n.kind==='frame'||n.locked||n.groupId||n.diff?.state!=='committed'))throw Error('Layout requires committed, unlocked, ungrouped nodes (not frames)');
     const rest=doc.nodes.filter(n=>!selected.has(n.id));
-    const positions=layoutGraph(nodes,doc.edges,{direction:args.direction||'LR',origin:{x:rest.length?Math.max(...rest.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:0}});
-    if(args.apply===true)for(const p of positions)engine.proposeEditNode(doc,p.id,{x:p.x,y:p.y},opts);
-    return json({positions,applied:args.apply===true,reviewRequired:args.apply===true});
+    const origin={x:rest.length?Math.max(...rest.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:0};
+    const polished=args.polish===true?nodes.map(n=>professionalNode(n,{theme:args.theme||'auto',polish:true})):nodes;
+    const result=professionalLayout(polished,doc.edges,{direction:args.direction||'auto',origin});
+    const positions=result.nodes.map(n=>({id:n.id,x:n.x,y:n.y,...(args.polish===true?{w:n.w,h:n.h,kind:n.kind,label:n.label,style:n.style}:{})}));
+    if(args.apply===true)for(const {id,...updates} of positions)engine.proposeEditNode(doc,id,updates,opts);
+    return json({positions,quality:auditPresentation(result.nodes,doc.edges.filter(e=>selected.has(e.from)&&selected.has(e.to))),layout:{direction:result.direction,candidates:result.candidates},applied:args.apply===true,reviewRequired:args.apply===true});
   }
   throw Error('Unknown component tool: '+name);
 }

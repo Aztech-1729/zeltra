@@ -23,6 +23,12 @@ jobs:
           registry-url: 'https://npm.pkg.github.com'
           scope: '@aztech-1729'
 
+      - name: Install pinned build-only artwork and license data
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false --registry=https://registry.npmjs.org
+
+      - name: Build and verify compressed archive
+        run: npm run assets:index
+
       - name: Publish @aztech-1729/zeltra-mcp to GitHub Packages
         run: |
           node -e '

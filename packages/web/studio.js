@@ -28,7 +28,11 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
   function setPackOptions(){
-    const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All installed packs'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
+    const currentCategory=categories.value;
+    const allCategories=[...new Set([...CATEGORIES,...(packInfo?.available||[]).filter(p=>p.installed&&p.category).map(p=>p.category),'Custom'])];
+    categories.replaceChildren();for(const c of ['All',...allCategories]){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
+    if([...categories.options].some(o=>o.value===currentCategory))categories.value=currentCategory;
+    const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All native & local components'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
       const o=el('option','',name);o.value=v;packFilter.appendChild(o);
     }
     if([...packFilter.options].some(o=>o.value===old))packFilter.value=old;
@@ -124,7 +128,7 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   function renderComponents(data,offline){
     lastItems=new Map(data.items.map(c=>[c.id,c]));results.className='component-grid';results.replaceChildren();
     for(const c of data.items)results.appendChild(tile(c));
-    if(!data.items.length)results.appendChild(el('div','component-empty','No matching components. Try a shorter name or install a pack.'));
+    if(!data.items.length)results.appendChild(el('div','component-empty','No matching components. Try a shorter name or choose a collection.'));
     status.textContent=data.total.toLocaleString()+' matching · '+(offline?'Bundled / local':'Local catalog');
     $('component-prev').disabled=offset===0;$('component-next').disabled=offset+PAGE>=data.total;
     pages.hidden=data.total<=PAGE;$('component-page-label').textContent=data.total?Math.min(offset+1,data.total)+'–'+Math.min(offset+PAGE,data.total)+' of '+data.total:'0';
@@ -141,11 +145,13 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
     results.className='component-pack-list';results.replaceChildren();pages.hidden=true;
     const q=search.value.toLowerCase().trim(),list=info?.available||[];
     if(!info){results.append(el('div','component-empty','Connect the local bridge to browse installed and available packs.'));status.textContent='Offline';return;}
-    const installAll=el('button','pack-install-all','Install all eligible packs');installAll.type='button';installAll.dataset.packInstall='all';installAll.disabled=busy();installAll.addEventListener('click',()=>install('all'));results.append(installAll);
+    const missing=info.available.filter(p=>p.eligible&&!p.installed);
+    if(info.native){const summary=el('div','component-empty',info.nativeTotal.toLocaleString()+' safe native components across '+info.nativeCollections+' collections. '+(info.nativeStorage==='compressed'?'Compressed offline library':'Included with Zeltra')+'; no additional download.');results.append(summary);}
+    if(missing.length){const installAll=el('button','pack-install-all','Install missing eligible packs');installAll.type='button';installAll.dataset.packInstall='all';installAll.disabled=busy();installAll.addEventListener('click',()=>install('all'));results.append(installAll);}
     const matching=list.filter(p=>!q||[p.id,p.name,p.category].join(' ').toLowerCase().includes(q));
     for(const p of matching.slice(0,80)){
       const row=el('div','pack-row'),meta=el('div','pack-meta');meta.append(el('strong','',p.name),el('small','',p.id+' · '+(p.installed?p.installedCount+' installed':p.total+' upstream')+' · '+(p.license||'unknown license')));
-      const b=el('button','pack-action',p.installed?'Update':p.eligible?'Install':'Restricted');b.type='button';b.dataset.packInstall=p.id;b.dataset.restricted=String(!p.eligible);b.disabled=!p.eligible||busy();b.addEventListener('click',()=>install(p.id));row.append(meta,b);results.append(row);
+      if(p.bundled){const tag=el('span','pack-action',p.installedCount?'Included':'No safe vectors');tag.dataset.nativePack=p.id;row.append(meta,tag);}else{const b=el('button','pack-action',p.installed?'Update':p.eligible?'Install':'Restricted');b.type='button';b.dataset.packInstall=p.id;b.dataset.restricted=String(!p.eligible);b.disabled=!p.eligible||busy();b.addEventListener('click',()=>install(p.id));row.append(meta,b);}results.append(row);
     }
     renderJob();
     status.textContent=info.total.toLocaleString()+' installed components · '+matching.length+' collections'+(matching.length>80?' (refine search)':'');

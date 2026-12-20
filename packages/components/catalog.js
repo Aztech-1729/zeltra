@@ -12,10 +12,10 @@ export function componentSummary(c){
   const {id,name,category,source,sourceId,license,revision,kind,aliases=[],pack}=c;
   return {id,name,category,source,sourceId,license,revision,kind:kind||'rectangle',aliases,pack,ports:PORTS};
 }
-function rank(c,q){if(!q)return 1;const f=fields(c);if(normalizeQuery(c.id)===q)return 120;if(normalizeQuery(c.name)===q)return 110;if(f.includes(q))return 100;if(f.some(x=>x.startsWith(q)))return 75;if(q.split(' ').every(t=>f.some(x=>x.includes(t))))return 45;return 0;}
+export function rankComponent(c,q){if(!q)return 1;const f=fields(c);if(normalizeQuery(c.id)===q)return 120;if(normalizeQuery(c.name)===q)return 110;if(f.includes(q))return 100;if(f.some(x=>x.startsWith(q)))return 75;if(q.split(' ').every(t=>f.some(x=>x.includes(t))))return 45;return 0;}
 export function searchEntries(entries,{query='',category='',pack='',limit=48,offset=0}={}){
   const q=normalizeQuery(query).slice(0,160),cap=Math.max(1,Math.min(100,Math.trunc(Number(limit)||48))),start=Math.max(0,Math.min(1000000,Math.trunc(Number(offset)||0))),matches=[];
-  for(const c of entries){if(category&&category!=='All'&&c.category!==category)continue;if(pack&&pack!=='all'&&c.pack!==pack)continue;const score=rank(c,q);if(score)matches.push({c,score:score+(c.pack==='core'?5:0)});}
+  for(const c of entries){if(category&&category!=='All'&&c.category!==category)continue;if(pack&&pack!=='all'&&c.pack!==pack)continue;const score=rankComponent(c,q);if(score)matches.push({c,score:score+(c.pack==='core'?5:0)});}
   if(q)matches.sort((a,b)=>b.score-a.score||a.c.name.localeCompare(b.c.name)||a.c.id.localeCompare(b.c.id));
   return {total:matches.length,offset:start,limit:cap,items:matches.slice(start,start+cap).map(m=>m.c)};
 }

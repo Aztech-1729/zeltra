@@ -44,7 +44,7 @@ Requires **Node.js 20+**.
 | `search_components` | Search installed components by name, category, or pack. |
 | `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
 | `get_component` | Read a portable component snapshot, style, ports and provenance. |
-| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `list_component_packs` | Discover included compressed collections and custom local packs. |
 | `propose_diagram` | Propose a complete graph or starter template for human review. |
 | `auto_layout` | Preview or propose layered layout changes. |
 | `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
@@ -57,7 +57,7 @@ Requires **Node.js 20+**.
 Always call `get_board` first so new nodes do not overlap existing elements and IDs remain unique.
 
 ### Semantic architecture diagrams
-Use `resolve_components` with names like MongoDB, Redis, Claude Code, Kubernetes, or FastAPI. If ambiguous, use `search_components` or ask the user instead of guessing. Submit a full graph via `propose_diagram` with unique node IDs, `component` set to a resolved ID/name, labeled edges and a meaningful reason. Use `search_templates` for editable starters. Call `validate_diagram` afterward; layout previews are nonmutating until `auto_layout` receives `apply: true`, which still requires human review. Do not manufacture unsupported SVG or download assets through agent tools. Users explicitly install optional collections with the local CLI, and must comply with artwork licenses.
+Use `resolve_components` with names like MongoDB, Redis, Claude Code, Kubernetes, or FastAPI. If ambiguous, use `search_components` or ask the user instead of guessing. Submit a full graph via `propose_diagram` with unique node IDs, `component` set to a resolved ID/name, labeled edges and a meaningful reason. Use `search_templates` for editable starters. Call `validate_diagram` afterward; layout previews are nonmutating until `auto_layout` receives `apply: true`, which still requires human review. Do not manufacture unsupported SVG or download assets through agent tools. The published package contains all compatible native collections in a compressed offline archive. Only minimal development checkouts may need the legacy pack installer. Users must comply with artwork licenses.
 
 ### 2. Respond to Circle-to-Edit Prompts
 1. Call `get_circled_context`.
@@ -91,3 +91,9 @@ When the user asks to version-control or map a local repository:
 
 ### Connector review and contextual suggestions
 Use `suggest_components` with `nodeId` to inspect optional architecture suggestions; they are deterministic local heuristics, not requirements. Submit connector label, routing, port, arrowhead, or style changes in `editEdges: [{id,updates}]`, or submit deletion in `deleteEdgeIds`; rewire with a delete and add proposal. Never bypass pending review. User-approved asset installation is in the local UI/CLI, not an MCP mutation.
+
+### Professional diagram generation — required for complete diagrams
+Always prefer `propose_diagram` over manually placing shapes. Provide `title`, `subtitle`, `kicker`, and nodes with short `title`, informative `body`, semantic `role`, and optional `eyebrow` and `component` (resolved ID). Use `design:"professional"`, `theme:"light"` for editorial deliverables, and automatic layout; omit coordinates. Use roles human/platform/assistant/tool/service/database/output/deliverable/note/heading/badge to establish hierarchy. A deliverable can form a lower row; notes should contain relevant caveats. Use brief connector labels, dashed `optional:true` or `role:"feedback"` edges for conditional/review paths. Avoid hand-drawn text, arbitrary neon colors and tiny boxes. Inspect `quality` returned by the compiler and call `validate_diagram` to check overflow, overlaps, small text, and routing fallback. Fix issues before presenting. `auto_layout` with `polish:true` previews or proposes upgrades to old committed nodes. Export with `export_board({format:"svg",theme:"light",showDiff:false})` for clean, editable-vector presentation; review remains in the board UI. Sketch mode is explicit opt-in, `design:"sketch"`. This is deterministic multi-pass layout and QA, not a claim of actual external AI agents.
+
+### Native artwork
+All eligible and compatible indexed collections are installed with the package. Use `list_component_packs`, `search_components` and `resolve_components` directly; do not ask the human to install a pack if its `bundled` flag is true. Use stable IDs, preserve provenance, and do not use restricted/unsupported assets.

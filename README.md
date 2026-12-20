@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Open-source Git + Live Multi-Agent Whiteboard built from scratch for humans and AI agents.</strong><br/>
-  Zero <code>.excalidraw</code> baggage. Zero API keys. Zero runtime dependencies. One lean <code>.zeltra.json</code> format.
+  Zero <code>.excalidraw</code> baggage. Zero API keys. no third-party executable rendering imports. One lean <code>.zeltra.json</code> format.
 </p>
 
 <p align="center">
@@ -117,7 +117,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `search_components` | Search installed components by name, category, or pack. |
 | `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
 | `get_component` | Read a portable component snapshot, style, ports and provenance. |
-| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `list_component_packs` | Discover built-in compressed collections and custom local packs. |
 | `propose_diagram` | Propose a complete graph or starter template for human review. |
 | `auto_layout` | Preview or propose layered layout changes. |
 | `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
@@ -129,7 +129,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 
 Open the Component Library from the left rail or press `/`. Search by name, choose a category or pack, click/drag a component onto the canvas, or Shift-click to apply it to a selected node. Smart styling matches recognized labels. The Templates tab inserts editable native diagrams; Layout arranges the selected graph. Brand cards are native Canvas elements, not external images: their safe static vector snapshot is saved in `.zeltra.json` and included in SVG and raster exports. Export asset credits alongside redistributed diagrams.
 
-The bundled catalog contains 196 curated semantic components sourced from pinned Iconify and Lobe artwork (see [third-party notices](packages/components/THIRD_PARTY_NOTICES.md) if present, and bundled license files). Optional collections are installed explicitly; the editor and installed components work offline afterward. The upstream manifest indexes 296 Iconify collections plus Lobe AI icons. Catalog availability is not an assertion that every upstream graphic is safe or licensed for redistribution.
+The bundled catalog contains 196 curated semantic components sourced from pinned Iconify and Lobe artwork (see [third-party notices](packages/components/THIRD_PARTY_NOTICES.md) if present, and bundled license files). The full compatible Iconify and Lobe catalog ships inside Zeltra as a compressed, seekable static-vector archive. All compatible eligible static vectors are indexed locally and work offline immediately; no separate pack install is required. The upstream manifest indexes 296 Iconify collections plus Lobe AI icons. Catalog availability is not an assertion that every upstream graphic is safe or licensed for redistribution.
 
 ### Install asset packs from this checkout
 
@@ -146,7 +146,7 @@ npm run assets -- remove tabler
 npm run assets -- import ./licensed-svg-folder my-company-icons MIT
 ```
 
-Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab installs eligible collections directly after confirmation, displays progress, and supports cancellation. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
+Use the actual license of the imported artwork, not the example license unless it really applies. A local Iconify JSON file can also be imported. After publication, the equivalent commands use `npx -y zeltra-mcp --assets ...`. The Packs tab identifies native included collections. Separate downloads are only a legacy fallback for minimal development checkouts. Optional downloads require connectivity to pinned upstream sources; files stay on the local machine in the configured asset directory. Restricted/unrecognized licenses are excluded from automatic upstream installation, and unsupported SVG constructs are skipped and counted. Brand and service artwork remains subject to its source license and trademark restrictions. Official AWS/Azure/GCP or community SVG folders can be imported when the user has appropriate rights; this is not a blanket license or a full vendor-stencil importer.
 
 ### Agent workflow
 
@@ -313,3 +313,18 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 - Elbow connectors use bounded obstacle-aware orthogonal routing, with shared Canvas/SVG/hit-test geometry. Dense or overlapping obstacles can force a fallback; the router is not an exhaustive graph optimizer.
 - Pack downloads run in a separate child process, one job at a time, only through the local browser UI after confirmation. CLI and MCP remain available; agents cannot start downloads. Content-addressed pack files protect a previous installation against partial writes; cancellation leaves completed collections installed. Older generations remain on disk until pack removal.
 - `npm run test:assets-online` exercises real upstream downloads. `npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77` verifies the public release and executes the installed package. `zeltra-mcp --version` reports the package version.
+
+## Professional diagram compiler
+Zeltra's default agent output is now editable presentation cards, not sketch-style shapes. Use `propose_diagram` with a title, subtitle, kicker, optional footer, and semantic node fields `title`, `body`, `eyebrow`, `role` and `component`. It automatically sizes text, compares directional layouts, places deliverables/notes, and returns a quality report. The existing visual review workflow remains mandatory. Older standalone agent graph batches are automatically styled and laid out; use `layout:"manual"` to retain coordinates or `design:"sketch"` to retain the sketch aesthetic. Explicit semantic diamonds and cylinders remain shapes. The Studio **Polish diagram** action restyles and arranges committed unlocked elements with undo. Use light/dark clean exports with optional review markings. The layout and QA pipeline is deterministic and offline, not an external LLM swarm; dense or unusual diagrams may still need human adjustment. See `packages/components/professional-fixture.js` for the reference composition and `professional.test.js` for regression criteria.
+
+## Complete compressed native library — one install
+The published `npx -y zeltra-mcp --serve` package contains a **lossless compressed archive of all 590,479 supported native icon entries across 296 eligible collections**, plus the 196 curated core components. Iconify 2.2.572 and Lobe 1.107.0 are pinned *build-time* data inputs only. The published package has zero external runtime dependencies, no first-run asset downloads, and no decompression of the whole catalog to disk. Normal installation needs only the single Zeltra tarball.
+
+- Exact stable IDs, aliases, transformations, canonical vector geometry, source revision and license metadata are preserved. Identical geometry is deduplicated within each collection.
+- The compressed searchable name index loads once. Independently Brotli-compressed blocks are read by offset; the runtime caches at most 24 decoded blocks with an estimated 8 MiB cache budget. This budget applies to vector blocks, not total process memory.
+- Source contributors still install the original pinned build inputs (~850 MB) with ordinary `npm install`; `npm run assets:index` builds and verifies the compressed archive. `npm run test:packed` tests the actual tarball in an empty npm cache, offline, with scripts disabled. It verifies all entries, counts, absence of raw runtime dependencies, and actual package storage savings. `npm run test:native-assets` reports storage and lookup benchmarks.
+- The generated archive is not committed to Git; the package build includes it. Building from source requires the original data packages and temporary disk space. Published builds do not.
+- The original 77,670 unsupported vector entries and the restricted PrestaShop collection remain excluded. Bundled artwork retains original licenses and trademarks; generated `native-credits/` includes source/author/license attribution, standard SPDX license texts and upstream supplied notices. Review the applicable collection's original license and copyright requirements for redistribution. Export asset credits with shared diagrams.
+
+
+Previously downloaded copies of included collections no longer hide the fuller native library. They remain untouched on disk; custom packs continue to load. The collection/category filters reflect the entire installed native catalog.

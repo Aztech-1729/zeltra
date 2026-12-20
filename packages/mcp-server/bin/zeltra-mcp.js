@@ -23,7 +23,9 @@ const engineMod = await import(isBundled ? '../vendor/engine/index.js' : '../../
 const schemaMod = await import(isBundled ? '../vendor/schema/index.js' : '../../schema/index.js');
 const registryMod=await import(isBundled?'../vendor/components/registry.js':'../../components/registry.js');
 const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
+const professionalMod=await import(isBundled?'../vendor/components/professional.js':'../../components/professional.js');
 const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
+if(isBundled&&process.env.ZELTRA_TEST_MINIMAL_ASSETS!=='1'&&!fs.existsSync(path.join(vendorRoot,'components','native-assets.zasset')))throw Error('Installed Zeltra package is missing its native component archive; reinstall Zeltra.');
 const registry=registryMod.createRegistry();
 const {createPackJobs}=await import('./pack-jobs.js');
 const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;
@@ -43,12 +45,15 @@ const TOOLS = [
   },
   {
     name: 'propose_diagram_diff',
-    description: 'Propose adding, modifying, or deleting nodes/edges as visual diffs (green/amber/red) with reasoning.',
+    description: 'Propose incremental visual diffs. For full professional diagrams prefer propose_diagram (title, subtitle, semantic cards, layout, quality audit). New nodes default to professional styling; use design: sketch for legacy hand-drawn output.',
     inputSchema: {
       type: 'object',
       properties: {
         agentId: { type: 'string', description: 'e.g. agt_planner, agt_arch, agt_reviewer' },
         diffGroupId: { type: 'string' },
+        design: {type:'string',enum:['professional','sketch']},
+        theme: {type:'string',enum:['auto','light','dark']},
+        layout: {type:'string',enum:['automatic','manual']},
         addNodes: { type: 'array', items: { type: 'object' } },
         editNodes: { type: 'array', items: { type: 'object' } },
         deleteNodeIds: { type: 'array', items: { type: 'string' } },
@@ -92,6 +97,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         format: { type: 'string', enum: ['json', 'svg'] },
+        theme:{type:'string',enum:['light','dark']},
+        showDiff:{type:'boolean',description:'Include review overlays and deleted elements; default false for clean preview'},
       },
     },
   },
@@ -127,10 +134,21 @@ function handleToolCall(doc, name, args = {}) {
       reason: args.reason || 'Proposed by AI agent',
       diffGroupId: args.diffGroupId || `pr_${Date.now().toString(36)}`,
     };
-    const added = (args.addNodes || []).map((n) => proposeAddNode(doc, diagramMod.materializeNode(n,registry), opts).id);
+    const design=args.design||'professional',theme=args.theme||'auto';
+    if(!['professional','sketch'].includes(design)||!['auto','light','dark'].includes(theme))throw Error('Invalid diagram design or theme');
+    const batch=args.addNodes||[],links=args.addEdges||[];
+    // A standalone multi-node agent graph gets a professional layout by
+    // default, even if an older client supplies sketch-era coordinates.
+    const standalone=batch.length>=2&&links.length>0&&links.every(e=>batch.some(n=>n.id===e.from)&&batch.some(n=>n.id===e.to))&&!['editNodes','deleteNodeIds','editEdges','deleteEdgeIds'].some(k=>args[k]?.length);
+    if(standalone&&design==='professional'&&args.layout!=='manual'){
+      const graph=diagramMod.compileDiagram({nodes:batch,edges:links,design,theme},{registry,existing:doc});
+      const added=graph.nodes.map(n=>proposeAddNode(doc,n,opts).id),edges=graph.edges.map(e=>proposeAddEdge(doc,e,opts).id);
+      return JSON.stringify({ok:true,added,edited:[],deleted:[],edges,editedEdges:[],deletedEdges:[],quality:graph.quality,layout:graph.layout,reviewRequired:true});
+    }
+    const added = batch.map((n) => proposeAddNode(doc, diagramMod.materializeNode(n,registry,{design,theme}), opts).id);
     const edited = (args.editNodes || []).map((u) => proposeEditNode(doc, u.id, componentMod.materializeUpdates(u.updates || Object.fromEntries(Object.entries(u).filter(([key]) => key !== 'id')),registry), opts)?.id).filter(Boolean);
     const deleted = (args.deleteNodeIds || []).map((id) => proposeDeleteNode(doc, id, opts)?.id).filter(Boolean);
-    const edges = (args.addEdges || []).map((e) => proposeAddEdge(doc, e, opts).id);
+    const edges = (args.addEdges || []).map((e) => proposeAddEdge(doc, professionalMod.professionalEdge(e,{design}), opts).id);
     const editedEdges=(args.editEdges||[]).map(e=>engineMod.proposeEditEdge(doc,e.id,e.updates,opts).id);
     const deletedEdges=(args.deleteEdgeIds||[]).map(id=>engineMod.proposeDeleteEdge(doc,id,opts).id);
     return JSON.stringify({ ok: true, added, edited, deleted, edges, editedEdges, deletedEdges });
@@ -146,7 +164,7 @@ function handleToolCall(doc, name, args = {}) {
     throw new Error('Human review required: approve or reject changes in the Zeltra board UI.');
   }
   if (name === 'export_board') {
-    if (args.format === 'svg') return exportToSVG(doc, { isDark: true });
+    if (args.format === 'svg') return exportToSVG(doc, { isDark: args.theme==='dark',showDiff:args.showDiff===true });
     return JSON.stringify(doc, null, 2);
   }
   throw new Error(`Unknown tool: ${name}`);
@@ -156,7 +174,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
   try {
     session = await candidate.start();
     bridge = candidate;

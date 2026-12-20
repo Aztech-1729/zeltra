@@ -82,7 +82,9 @@ export async function assetsCLI(args,root=PACK_ROOT()){
     scan(input);writePack(root,pack,meta,entries,icons,skipped);return 0;
   }
   if(action!=='install'&&action!=='update')throw Error('Usage: --assets list | install PACK|technology|ai|cloud|engineering|universal|all | update | remove PACK | import PATH PACK_ID LICENSE');
-  const targets=action==='update'?createRegistry(root).packs().installed.map(x=>x.id).filter(id=>Object.hasOwn(PACKS,id)):target==='all'?Object.keys(PACKS).filter(id=>eligible(PACKS[id])):(Object.hasOwn(groups,target)?groups[target]:[target]);
+  const nativeIds=new Set(createRegistry(root).packs().available.filter(p=>p.bundled).map(p=>p.id));
+  const requested=action==='update'?createRegistry(root).packs().installed.map(x=>x.id).filter(id=>Object.hasOwn(PACKS,id)):target==='all'?Object.keys(PACKS).filter(id=>eligible(PACKS[id])):(Object.hasOwn(groups,target)?groups[target]:[target]);
+  const targets=requested.filter(id=>!nativeIds.has(id));if(targets.length!==requested.length)console.log('Native collections already included; update Zeltra to update its pinned artwork.');
   if(!targets.length)return 0;let failures=0;
   for(const pack of [...new Set(targets)]){try{if(typeof pack!=='string')throw Error('Missing pack');await installOne(pack,root);}catch(e){failures++;console.error(pack+': '+e.message);}}
   return failures?1:0;

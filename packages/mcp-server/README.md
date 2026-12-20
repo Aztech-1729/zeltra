@@ -14,7 +14,7 @@
   <a href="https://www.npmjs.com/package/zeltra-mcp"><img src="https://img.shields.io/npm/dt/zeltra-mcp?color=06b6d4&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml"><img src="https://github.com/Aztech-1729/zeltra/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-339933?logo=nodedotjs&logoColor=white" alt="Node >=20" />
-  <img src="https://img.shields.io/badge/dependencies-0-10b981" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/dependencies-0-10b981" alt="dependency-light" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" />
 </p>
 
@@ -96,7 +96,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 | `search_components` | Search installed components by name, category, or pack. |
 | `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
 | `get_component` | Read a portable component snapshot, style, ports and provenance. |
-| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `list_component_packs` | Discover included compressed collections and custom packs. |
 | `propose_diagram` | Propose a complete graph or starter template for human review. |
 | `auto_layout` | Preview or propose layered layout changes. |
 | `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
@@ -123,8 +123,14 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 
 ## Universal Component Engine
 
-196 curated components, local SVG/JSON imports, optional version-pinned asset packs, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list`, `--assets install technology`, `--assets install ai`, or `--assets install all` to inspect and explicitly download eligible packs. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
+196 curated components, 590,479 compressed native icon entries, local SVG/JSON imports, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list` to inspect included collections. No separate downloads are needed in the published package. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
 
 ## Connector review and local suggestions
 
 `propose_diagram_diff` now supports `editEdges` and `deleteEdgeIds` (rewiring remains delete + add). `suggest_components` can accept a board `nodeId` to return local contextual suggestions. Pack downloads are user-authorized in the browser or local CLI, never exposed as agent tools. Stop older v3 owners before running bridge v4.
+
+## Professional diagram compiler
+Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.
+
+## Native artwork distribution
+The package includes a lossless seekable Brotli archive with 590,479 native icon entries across 296 collections. No raw Iconify/Lobe dependencies are installed at runtime, no manual pack installation is needed, and no full archive extraction is performed. Search by stable `pack:name` IDs. Build-only pinned artwork packages are required by contributors, not end users. Original artwork licenses apply; see the included `vendor/components/native-credits/` for attribution and license information. Update Zeltra to update its built-in catalog.

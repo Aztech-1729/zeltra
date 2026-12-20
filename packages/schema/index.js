@@ -78,6 +78,10 @@ export function createNode(partial = {}) {
       fontSize: Number.isFinite(partial.style?.fontSize) ? partial.style.fontSize : kind === 'text' ? 28 : 18,
       fontStyle: partial.style?.fontStyle ?? 'hand',
       textAlign: ['left', 'center', 'right'].includes(partial.style?.textAlign) ? partial.style.textAlign : undefined,
+      presentation: partial.style?.presentation,
+      accent: partial.style?.accent,
+      eyebrow: partial.style?.eyebrow,
+      theme: partial.style?.theme,
     },
     diff: createDiffMeta(partial.diff),
   };
@@ -151,6 +155,10 @@ export function validateDocument(input) {
   const checkStyle = (s, p) => {
     if (s === undefined) return;
     if (!object(s)) return bad(p,'expected object');
+    if(s.presentation!==undefined&&!['card','heading','note','badge'].includes(s.presentation))bad(p+'.presentation','invalid presentation style');
+    if(s.accent!==undefined&&(typeof s.accent!=='string'||!/^#[0-9a-f]{6}$/i.test(s.accent)))bad(p+'.accent','invalid accent');
+    if(s.eyebrow!==undefined&&(typeof s.eyebrow!=='string'||s.eyebrow.length>100))bad(p+'.eyebrow','invalid eyebrow');
+    if(s.theme!==undefined&&!['light','dark','auto'].includes(s.theme))bad(p+'.theme','invalid theme');
     for (const k of ['fill','stroke']) if (s[k] !== undefined && !color(s[k])) bad(p+'.'+k,'invalid color');
     for (const [k,min,max] of [['strokeWidth',0,100],['roughness',0,10],['opacity',0,100],['fontSize',1,500]]) {
       if (s[k] !== undefined && (!Number.isFinite(s[k]) || s[k] < min || s[k] > max)) bad(p+'.'+k,'outside allowed range');

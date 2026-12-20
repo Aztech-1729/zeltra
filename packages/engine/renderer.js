@@ -1,3 +1,5 @@
+import {fitText,contrastInk,textBox} from './typography.js';
+import {renderPresentation} from './presentation.js';
 import { routeOrthogonal, polylineGeometry, edgePorts, portVector } from './router.js';
 import { renderComponentCard } from './component-render.js';
 // @zeltra/engine — From-scratch deterministic hand-drawn Canvas 2D renderer
@@ -139,43 +141,10 @@ function getOrLoadImage(src, onImageLoad) {
 }
 
 export function fitLabelLayout(ctx, text, maxW, maxH, style) {
-  const baseSize = style?.fontSize || 18;
-  const minSize = 9.5;
-  const fontStyle = style?.fontStyle || 'hand';
-  const weight = fontStyle === 'hand' ? 600 : 500;
-  const ff = getFontFamily(fontStyle);
-  const innerW = Math.max(44, maxW - 18);
-  const hasMaxH = Number.isFinite(maxH) && maxH > 0;
-  const innerH = hasMaxH ? Math.max(20, maxH - 12) : Infinity;
-
-  let size = baseSize;
-  let lines = [];
-  let lh = size * 1.18;
-
-  while (size >= minSize) {
-    ctx.font = `${weight} ${size}px ${ff}`;
-    lines = wrapText(ctx, text, innerW);
-    lh = size * 1.18;
-    const totalH = lines.length * lh;
-    const maxLineW = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
-    if (totalH <= innerH && maxLineW <= innerW + 2) break;
-    size -= 1;
-  }
-
-  size = Math.max(minSize, size);
-  ctx.font = `${weight} ${size}px ${ff}`;
-  lines = wrapText(ctx, text, innerW);
-  lh = size * 1.18;
-  if (hasMaxH && lines.length * lh > innerH) {
-    const maxLines = Math.max(1, Math.floor(innerH / lh));
-    if (lines.length > maxLines) {
-      lines = lines.slice(0, maxLines);
-      const last = lines[maxLines - 1];
-      lines[maxLines - 1] = last.length > 2 ? `${last.slice(0, -1).trimEnd()}…` : last;
-    }
-  }
-
-  return { size, lh, lines, innerW, innerH, weight, ff };
+  const baseSize=style?.fontSize||18,fontStyle=style?.fontStyle||'hand',weight=fontStyle==='hand'?600:500,ff=getFontFamily(fontStyle);
+  const innerW=Math.max(.1,maxW-18),innerH=Number.isFinite(maxH)?Math.max(.1,maxH-12):Infinity;
+  const f=fitText(text,{width:innerW,height:innerH,size:baseSize,weight,minSize:9.5,lineHeight:1.18,measure:(s,z,w)=>{ctx.font=w+' '+z+'px '+ff;return ctx.measureText(s).width;}});
+  return {...f,innerW,innerH,weight,ff};
 }
 
 function drawLabel(ctx, text, cx, cy, maxW, maxH, style, color) {
@@ -194,7 +163,7 @@ function drawLabel(ctx, text, cx, cy, maxW, maxH, style, color) {
   }
   const startY = cy - ((lines.length - 1) * lh) / 2;
   const tx = align === 'left' ? cx - innerW / 2 : align === 'right' ? cx + innerW / 2 : cx;
-  lines.forEach((l, i) => ctx.fillText(l, tx, startY + i * lh));
+  lines.forEach((l, i) => ctx.fillText(l, tx, startY + i * lh,innerW));
   ctx.restore();
 }
 
@@ -269,7 +238,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   const fill = st.fill || 'transparent';
   const hasFill = fill && fill !== 'transparent';
   const stroke = resolveInk(st.stroke || '#0f172a', isDark, false);
-  const labelInk = hasFill && node.kind !== 'frame' ? '#0f172a' : resolveInk(st.stroke || '#0f172a', isDark, false);
+  const labelInk = hasFill && node.kind !== 'frame' ? contrastInk(fill,isDark) : resolveInk(st.stroke || '#0f172a', isDark, false);
   const sw = st.strokeWidth ?? 2;
   const roughness = st.roughness ?? 1;
   const diffState = showDiff ? node.diff?.state || 'committed' : 'committed';
@@ -301,7 +270,9 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   ctx.lineJoin = 'round';
   applyDash(ctx, st.strokeStyle || 'solid', sw);
 
-  if (node.component && renderComponentCard(ctx,node,{isDark})) {
+  if (renderPresentation(ctx,node,{isDark})) {
+    // Native presentation geometry; review overlays remain outside the card.
+  } else if (node.component && renderComponentCard(ctx,node,{isDark})) {
     // The branded card is native Canvas geometry; diff and lock overlays follow.
   } else if (node.kind === 'frame') {
     ctx.save();
@@ -320,7 +291,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
       ctx.fillStyle = isDark ? '#a5b4fc' : stroke;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(node.label.toUpperCase(), x + 14, y + 10);
+      ctx.fillText(node.label.toUpperCase(), x + 14, y + 10, Math.max(1,w-28));
       ctx.restore();
     }
   } else if (node.kind === 'rectangle') {
@@ -459,9 +430,10 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     ctx.fillStyle = stroke;
     ctx.textAlign = align;
     ctx.textBaseline = 'top';
-    String(node.label || '').split('\n').forEach((line, i) => {
-      ctx.fillText(line, tx, y + i * size * 1.25);
-    });
+    const box=textBox(node),weight=(st.fontStyle||'hand')==='hand'?700:600,ff=getFontFamily(st.fontStyle||'hand');
+    const f=fitText(node.label,{width:box.w,height:box.h,size,weight,measure:(s,z,v)=>{ctx.font=v+' '+z+'px '+ff;return ctx.measureText(s).width;}});
+    ctx.font=weight+' '+f.size+'px '+ff;
+    f.lines.forEach((line,i)=>ctx.fillText(line,tx,y+i*f.lh,box.w));
   } else if (node.kind === 'image') {
     const img = node.src ? getOrLoadImage(node.src, onImageLoad) : null;
     const loaded = !!(img && img.complete && img.naturalWidth > 0);
@@ -831,6 +803,9 @@ export function getDocumentBounds(doc, padding = 60) {
     maxX = Math.max(maxX, n.x + n.w);
     maxY = Math.max(maxY, n.y + n.h);
   }
+  // Include routed connectors/control points to avoid cropping detours in exports.
+  const map=new Map(nodes.map(n=>[n.id,n]));
+  for(const e of doc.edges||[]){const g=getEdgeGeometry(e,map);if(!g)continue;for(const [x,y] of g.points||[[g.x1,g.y1],[g.x2,g.y2],[g.cx1,g.cy1],[g.cx2,g.cy2]]){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}}
   return {
     x: minX - padding,
     y: minY - padding,

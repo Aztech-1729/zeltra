@@ -31,7 +31,7 @@
     <div class="component-search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-4-4M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14z"/></svg><input id="component-query" type="search" placeholder="Search MongoDB, Claude, Kubernetes…" aria-label="Search components" autocomplete="off"><kbd>/</kbd></div>
     <div class="component-tabs" role="group" aria-label="Library sections"><button type="button" data-library-tab="components" aria-pressed="true">Components</button><button type="button" data-library-tab="templates" aria-pressed="false">Templates</button><button type="button" data-library-tab="packs" aria-pressed="false">Packs</button></div>
     <div class="component-filters"><select id="component-category" aria-label="Component category"></select><select id="component-pack-filter" aria-label="Component pack"></select></div>
-    <div class="component-quick"><button type="button" id="component-smart-style" class="btn" title="Match existing labels to known components">✦ Smart style</button><button type="button" id="component-import-svg" class="btn">＋ Import SVG</button></div>
+    <div class="component-quick"><button type="button" id="component-smart-style" class="btn" title="Match existing labels to known components">✦ Smart style</button><button type="button" id="component-polish" class="btn" title="Polish selected or all unlocked committed nodes">Polish</button><button type="button" id="component-import-svg" class="btn">＋ Import SVG</button></div>
     <section id="component-suggestions" class="component-suggestions" hidden><header><strong>✦ Smart suggestions</strong><small>Local · context-aware</small></header><select id="component-suggestion-target" aria-label="Select element for smart suggestions"><option value="">Choose a diagram element</option></select><div id="component-suggestion-list"></div><small>Proposals appear in the review queue.</small></section>
     <section id="component-job" class="component-job" hidden aria-live="polite"><div><strong id="component-job-text">Asset installation</strong><button type="button" class="btn" id="component-job-cancel">Cancel</button></div><progress id="component-job-progress" max="1" value="0"></progress><pre id="component-job-log"></pre></section>
     <p class="component-status" id="component-status" role="status">Loading library…</p>
@@ -67,6 +67,7 @@
     <button type="button" class="menu-item" id="menu-draft"><span>Download Local Recovery Draft</span></button>
     <button type="button" class="menu-item" id="menu-use-shared" hidden><span>Use Shared Board (discard local draft)</span></button>
     <button type="button" class="menu-item" id="menu-publish-draft" hidden><span>Replace Shared Board With Local Draft</span></button>
+    <button type="button" class="menu-item" id="menu-polish"><span>Polish diagram</span></button>
     <button type="button" class="menu-item" id="menu-components"><span>Component Library</span><kbd>/</kbd></button>
     <button type="button" class="menu-item" id="menu-studio-template"><span>Template Library</span></button>
     <button type="button" class="menu-item" id="menu-insert-image"><span>Insert Image…</span><kbd>I</kbd></button>
@@ -582,7 +583,7 @@
   <!-- Export Dialog -->
   <dialog id="export-dialog" closedby="any" aria-labelledby="export-title">
     <div class="dialog-head">
-      <h2 id="export-title">Export Zeltra Board</h2>
+      <h2 id="export-title">Export Zeltra Board</h2><div class="export-design-options"><label>Export theme <select id="export-theme"><option value="light" selected>Presentation light</option><option value="dark">Presentation dark</option><option value="canvas">Current canvas</option></select></label><label><input type="checkbox" id="export-diffs"> Include review markings</label></div>
       <button type="button" class="btn btn-icon" commandfor="export-dialog" command="close" aria-label="Close">✕</button>
     </div>
     <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted);">

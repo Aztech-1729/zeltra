@@ -50,10 +50,12 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     const snapshot=await (await fetch(base+'/api/board',{headers})).json();
     assert.equal(snapshot.revision,1);assert.equal(snapshot.doc.nodes.length,1);
     assert.equal((await fetch(base+'/packages/mcp-server/bin/bridge.js')).status,403);
-    for(const name of ['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js']){
+    for(const name of ['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js','professional.js']){
       const asset=await fetch(base+'/components/'+name);assert.equal(asset.status,200,name);assert.match(asset.headers.get('content-type'),/javascript/);await asset.text();
     }
     assert.equal((await fetch(base+'/components/installer.js')).status,403);
+    assert.equal((await fetch(base+'/components/native-archive.js')).status,403);
+    assert.equal((await fetch(base+'/components/native-assets.zasset')).status,403);
     assert.equal((await fetch(base+'/components/registry.js')).status,403);
     b.close();b=createBridge({...opts,stateFile});s=await b.start();
     const restored=await (await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json();

@@ -32,6 +32,10 @@ export interface NodeStyle {
   fontSize?: number;
   fontStyle?: 'hand' | 'sans' | 'code';
   textAlign?: 'left' | 'center' | 'right';
+  presentation?: 'card' | 'heading' | 'note' | 'badge';
+  accent?: string;
+  eyebrow?: string;
+  theme?: 'light' | 'dark' | 'auto';
 }
 
 export interface CursorPoint {
