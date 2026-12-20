@@ -1,0 +1,78 @@
+---
+name: zeltra
+description: Draw, review, and version-control architecture diagrams on a live local Zeltra whiteboard via MCP (zeltra-mcp). Use when the user asks to visualize a system, propose visual PR-style diagram diffs, respond to Circle-to-Edit spatial prompts, move live AI agent cursors, export diagrams (.zeltra.json, SVG, Mermaid, Excalidraw), or commit architecture snapshots to Git.
+---
+
+# Zeltra — Live Multi-Agent Whiteboard Skill
+
+Use this skill to collaborate with the user on **Zeltra**, an open-source (MIT), zero-dependency, offline-first whiteboard backed by the local `zeltra-mcp` server (`http://127.0.0.1:4477`).
+
+## Setup (No API Keys Required)
+
+Requires **Node.js 20+**.
+
+1. Start the local whiteboard UI & loopback bridge:
+   ```bash
+   npx -y zeltra-mcp --serve
+   ```
+2. Register the MCP server in Claude Code, Codex, Cursor, Windsurf, or Gemini CLI:
+   ```json
+   {
+     "mcpServers": {
+       "zeltra": {
+         "command": "npx",
+         "args": ["-y", "zeltra-mcp"]
+       }
+     }
+   }
+   ```
+   Or via Claude Code CLI:
+   ```bash
+   claude mcp add zeltra -- npx -y zeltra-mcp
+   ```
+
+## Available MCP Tools
+
+| Tool | Purpose |
+| :--- | :--- |
+| `get_board` | Read the full `.zeltra.json` document (`nodes`, `edges`, `agents`, `spatialPrompts`, `history`). |
+| `get_circled_context` | Retrieve pending **Circle-to-Edit** lasso prompts and the exact enclosed target nodes. |
+| `propose_diagram_diff` | Propose adding, editing, or deleting nodes/edges as visual diffs (green `+ ADDED`, amber `~ MODIFIED`, red `− REMOVED`) with a clear `reason` and optional `diffGroupId`. |
+| `move_agent_cursor` | Stream live named cursor movement (`agt_planner`, `agt_arch`, `agt_reviewer`) over the local WebSocket bridge. |
+| `resolve_diff` | Status check only — **human review is required in the browser UI** (returns HTTP `403` for agents). |
+| `export_board` | Export the current board as `.zeltra.json` or SVG vector markup. |
+
+## Core Workflows
+
+### 1. Read Before Drawing
+Always call `get_board` first so new nodes do not overlap existing elements and IDs remain unique.
+
+### 2. Respond to Circle-to-Edit Prompts
+1. Call `get_circled_context`.
+2. Focus edits strictly on the enclosed `targetIds` and the user's `instruction`.
+3. Move your named cursor near the target region with `move_agent_cursor`.
+4. Submit changes via `propose_diagram_diff` with a concise `reason`.
+
+### 3. Clean Layout Guidelines
+- Keep node labels short (2–3 lines max) and leave at least **80–100px** horizontal gap between connected nodes so edge labels breathe cleanly.
+- Supported `kind` values: `rectangle`, `diamond`, `ellipse`, `cylinder`, `sticky`, `text`, `frame`, `freehand`, `image`.
+- Supported edge `routing` values: `straight`, `curved`, `elbow`.
+- Never use `data:image/svg+xml` or `javascript:` URLs for `image` nodes; only safe raster formats (`png`, `jpeg`, `jpg`, `gif`, `webp`) or clean relative paths.
+
+### 4. Respect Human Review
+- Never attempt to bypass or auto-approve pending diffs through MCP.
+- Tell the user to review the proposed changes in `http://127.0.0.1:4477` using **Accept All / Reject All**, individual review cards, or their own **Auto** toggle in the PR Review bar when they prefer direct drawing without green preview halos.
+
+### 5. Git-Native Diagram Commands (Local Terminal)
+When the user asks to version-control or map a local repository:
+- `npx -y zeltra-mcp --git save` — save `.zeltra/board.zeltra.json`
+- `npx -y zeltra-mcp --git commit "Update architecture"` — snapshot and commit only the board file
+- `npx -y zeltra-mcp --git branches` / `--git branch <name>` — manage diagram branches
+- `npx -y zeltra-mcp --git architecture > architecture.zeltra.json` — generate a starter architecture map from tracked local files and relative imports
+- `npx -y zeltra-mcp --git read` — print the checked-out snapshot for manual import
+
+## Interchange & Links
+- Import/export **Mermaid** (`.mmd`, `.mermaid`), **Excalidraw v2** (`.excalidraw`), lossless **`.zeltra.json`**, **SVG**, **2× PNG**, and **WebM** replay video directly in the browser UI.
+- **Repository:** https://github.com/Aztech-1729/zeltra
+- **npm:** https://www.npmjs.com/package/zeltra-mcp
+- **License:** MIT
