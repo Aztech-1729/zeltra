@@ -1106,22 +1106,50 @@ function updateAutoAcceptUI() {
   if (menuState) menuState.textContent = autoAcceptAI ? 'ON' : 'OFF';
 }
 
-function toggleAutoAcceptAI(force) {
-  autoAcceptAI = typeof force === 'boolean' ? force : !autoAcceptAI;
-  try { localStorage.setItem(AUTO_ACCEPT_KEY, autoAcceptAI ? '1' : '0'); } catch {}
+const autoAcceptDialog = document.getElementById('auto-accept-dialog');
+
+function applyAutoAcceptPending() {
+  autoAcceptAI = true;
+  try { localStorage.setItem(AUTO_ACCEPT_KEY, '1'); } catch {}
   updateAutoAcceptUI();
-  if (autoAcceptAI) {
+  const stats = countDiffStats(state.doc);
+  if (stats.total > 0) {
+    pushUndo();
     const count = resolveAllDiffs(state.doc, 'accept');
-    if (count > 0) {
-      hideReviewCard(); save(); updateUI(); requestRender();
-      toast(`Auto-Accept ON · Accepted ${count} pending change${count === 1 ? '' : 's'}`);
-      return;
-    }
-    toast('Auto-Accept AI ON — direct draws with no preview overlays');
-  } else {
-    toast('Auto-Accept AI OFF — PR review required');
+    hideReviewCard(); save(); updateUI(); requestRender();
+    toast(`Auto-Accept ON · Accepted ${count} change${count === 1 ? '' : 's'} (Ctrl+Z to undo)`);
+    return;
   }
+  toast('Auto-Accept AI ON — direct draws with no preview overlays');
 }
+
+function toggleAutoAcceptAI(force) {
+  const target = typeof force === 'boolean' ? force : !autoAcceptAI;
+  if (!target) {
+    autoAcceptAI = false;
+    try { localStorage.setItem(AUTO_ACCEPT_KEY, '0'); } catch {}
+    updateAutoAcceptUI();
+    toast('Auto-Accept AI OFF — PR review required');
+    return;
+  }
+  const stats = countDiffStats(state.doc);
+  if (stats.total > 0 && autoAcceptDialog) {
+    document.getElementById('confirm-added').textContent = String(stats.added);
+    document.getElementById('confirm-mod').textContent = String(stats.modified);
+    document.getElementById('confirm-del').textContent = String(stats.deleted);
+    document.getElementById('confirm-del-warn')?.classList.toggle('hidden', stats.deleted === 0);
+    autoAcceptDialog.returnValue = '';
+    autoAcceptDialog.showModal();
+    return;
+  }
+  applyAutoAcceptPending();
+}
+
+autoAcceptDialog?.addEventListener('close', () => {
+  const decision = autoAcceptDialog.returnValue;
+  autoAcceptDialog.returnValue = ''; // Reset so stale values never leak on Esc dismissal.
+  if (decision === 'confirm') applyAutoAcceptPending();
+});
 
 document.getElementById('btn-auto-accept')?.addEventListener('click', () => toggleAutoAcceptAI());
 document.getElementById('menu-auto-accept')?.addEventListener('click', () => { hideMenu(); toggleAutoAcceptAI(); });
@@ -1954,10 +1982,12 @@ function receiveShared(msg) {
   applyShared(msg);
   if (initial) fitBoard();
   if (!initial && autoAcceptAI && !choreographyActive) {
-    const accepted = resolveAllDiffs(state.doc, 'accept');
-    if (accepted > 0) {
+    const stats = countDiffStats(state.doc);
+    if (stats.total > 0) {
+      pushUndo();
+      const accepted = resolveAllDiffs(state.doc, 'accept');
       hideReviewCard(); save(); updateUI(); requestRender();
-      toast(`Auto-accepted ${accepted} AI change${accepted === 1 ? '' : 's'}`);
+      toast(`Auto-accepted ${accepted} AI change${accepted === 1 ? '' : 's'} (Ctrl+Z to undo)`);
     }
   }
 }

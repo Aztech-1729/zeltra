@@ -2,6 +2,15 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.2.2] — 2026-12-20
+
+### Improved — Studio-Grade UI Overhaul & Hardened Auto-Accept
+- **Studio-grade neutral design system (`packages/web/styles.css`)**: Switched to architectural warm drafting paper (Light `#f6f6f3`) and neutral obsidian slate (Dark `#0d0e11`) with crisp 1px hairlines, `color-mix(in oklab, ...)` semantic tints, specular inner top highlights, layered contact shadows, tactile `:active` micro-press feedback, tabular numeric alignment, `prefers-reduced-motion` support, and native `dialog:modal` / `::backdrop` scroll containment. Zero external CDNs or fonts.
+- **Auto-Accept confirmation dialog (`#auto-accept-dialog`)**: Enabling `Auto-Accept AI Draws` while changes are pending now shows a native confirmation modal with exact `+ added / ~ modified / − deleted` counts, a clear deletion warning, and safe `autofocus` on `Cancel`.
+- **Undo support for Auto-Accept**: Both confirming Auto-Accept and receiving auto-accepted remote AI diffs push an Undo snapshot so `Ctrl+Z` rolls them back cleanly.
+- **Regression test & scale benchmark**: Added a dedicated Playwright E2E regression test for Auto-Accept confirmation/cancel/undo/direct-draw in `tests/browser.spec.js` and a 1,000-node scale benchmark at `scripts/bench.js` (`npm run bench`).
+- **Stricter `main` branch protection**: Ruleset `30026034` enforces up-to-date branches (`strict_required_status_checks_policy: true`) and removes admin bypass.
+
 ## [0.2.1] — 2026-12-20
 
 ### Fixed & Improved
