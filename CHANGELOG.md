@@ -2,6 +2,23 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.2.0] — 2026-12-20
+
+### Added — Full Whiteboard Editor Suite (Excalidraw Parity)
+- **Right-click context menu (`#context-menu`)**: Native popover menu with Cut, Copy, Paste, Copy Image (PNG), Duplicate, Layer Order (Send to Back, Send Backward, Bring Forward, Bring to Front), Group/Ungroup, Lock/Unlock, Insert Image, Select All, Zoom to Fit, and Delete.
+- **Clipboard & image workflows**: `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, system screenshot/image paste, drag-and-drop image import, and native file picker (`I`). Schema safely validates `data:image/(png|jpeg|jpg|gif|webp);base64,...` and clean relative paths while rejecting `svg+xml` and `javascript:`.
+- **Expanded 15-tool toolbar**: Select (`V`), Hand/Pan (`H`), Rectangle (`R`), Diamond (`D`), Ellipse (`O`), Database Cylinder (`B`), Sticky Note (`N`), Frame (`F`), Arrow (`A`), Line (`L`), Freehand Pen (`P`), Text (`T`), Image (`I`), Circle-to-Edit AI Lasso (`C`), and Eraser (`E`).
+- **Floating Properties Inspector (`#inspector`)**: Stroke & background swatches + custom pickers, fill style, stroke width & dash style, roughness, font family & size slider, text alignment, opacity slider, edge routing & start/end arrowheads, 6-way alignment, 4-way layer ordering, group/lock/duplicate/delete controls.
+- **Multi-select, resize & history**: Marquee box drag, `Shift+Click`, group-aware selection, 8-handle resize (`Shift` preserves aspect ratio), full Undo/Redo stack (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`), Snap-to-Grid (`#btn-snap`), Command Palette (`Ctrl+K`), and Keyboard Shortcuts dialog (`?`).
+- **Engine & exporter upgrades**: Safe image caching & rendering, locked padlock badges, `arrowStart`/`arrowEnd` heads, `textAlign` support, `getResizeHandles`, `getSelectionBounds`, `computeFreehandBounds`, `hitTestEdge`, and frame-aware `hitTestNode`.
+
+### Added — Git-Native Collaboration & Interop (PR #2)
+- **Bridge protocol v2 & strict human review boundary**: MCP `resolve_diff` and `window.ZeltraAI.resolveDiff`/`resolveAll` enforce human review in the browser UI; separate UI/agent auth capabilities.
+- **Three-way semantic merge & Git CLI (`bin/git.js`, `bin/architecture.js`)**: `zeltra-mcp --git save|commit|branches|branch|read|architecture|merge-driver` with `.zeltra/board.zeltra.json` snapshots and conflict-safe merges.
+- **Mermaid & Excalidraw v2 interchange**: Import/export `.mmd`/`.mermaid` flowcharts and `.excalidraw` v2 subsets alongside lossless `.zeltra.json`.
+- **VS Code extension preview (`extensions/vscode/`)**: Local Extension Development Host commands for opening boards, architecture generation, and Git snapshots.
+- **Expanded verification**: 29 unit/integration tests (`npm test`), packed standalone tarball test (`npm run test:packed`), and Playwright Chromium E2E sync/restart/conflict CI check.
+
 ## [0.1.2] — 2026-12-20
 
 ### Fixed & Hardened (PR #1)

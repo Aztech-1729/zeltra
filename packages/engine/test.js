@@ -81,3 +81,130 @@ test('SVG exports shapes, connector routing and escaped labels',()=>{
   for(const expected of ['<polygon','<ellipse','<polyline',' H ','edge label','&lt;bad&gt;'])assert.ok(svg.includes(expected),expected);
   assert.ok(!svg.includes('<bad>'));
 });
+
+import { computeFreehandBounds, getResizeHandles, getSelectionBounds, hitTestEdge, hitTestNode } from './renderer.js';
+
+test('getResizeHandles returns 8 handles at exact corners and midpoints', () => {
+  const handles = getResizeHandles({ x: 10, y: 20, w: 100, h: 60 });
+  assert.equal(handles.length, 8);
+  const byId = Object.fromEntries(handles.map((h) => [h.id, h]));
+  assert.deepEqual({ x: byId.nw.x, y: byId.nw.y }, { x: 10, y: 20 });
+  assert.deepEqual({ x: byId.n.x, y: byId.n.y }, { x: 60, y: 20 });
+  assert.deepEqual({ x: byId.ne.x, y: byId.ne.y }, { x: 110, y: 20 });
+  assert.deepEqual({ x: byId.e.x, y: byId.e.y }, { x: 110, y: 50 });
+  assert.deepEqual({ x: byId.se.x, y: byId.se.y }, { x: 110, y: 80 });
+  assert.deepEqual({ x: byId.s.x, y: byId.s.y }, { x: 60, y: 80 });
+  assert.deepEqual({ x: byId.sw.x, y: byId.sw.y }, { x: 10, y: 80 });
+  assert.deepEqual({ x: byId.w.x, y: byId.w.y }, { x: 10, y: 50 });
+  assert.ok(handles.every((h) => typeof h.cursor === 'string' && h.cursor.includes('resize')));
+  assert.deepEqual(getResizeHandles(null), []);
+});
+
+test('getSelectionBounds handles multiple nodes and empty arrays', () => {
+  assert.equal(getSelectionBounds([]), null);
+  assert.equal(getSelectionBounds(null), null);
+  const bounds = getSelectionBounds([
+    { x: 10, y: 20, w: 100, h: 50 },
+    { x: -30, y: 40, w: 60, h: 120 },
+  ]);
+  assert.deepEqual(bounds, { x: -30, y: 20, w: 140, h: 140 });
+});
+
+test('hitTestEdge detects straight, curved, and elbow midpoints and misses far away', () => {
+  const a = { id: 'a', kind: 'rectangle', x: 0, y: 0, w: 100, h: 60 };
+  const b = { id: 'b', kind: 'rectangle', x: 300, y: 120, w: 100, h: 60 };
+  const nodeMap = new Map([['a', a], ['b', b]]);
+  // Anchors: x1 = 106, y1 = 30, x2 = 294, y2 = 150, dir = 'h', mx = 200, my = 90
+  const straight = { id: 'e1', from: 'a', to: 'b', routing: 'straight' };
+  const curved = { id: 'e2', from: 'a', to: 'b', routing: 'curved' };
+  const elbow = { id: 'e3', from: 'a', to: 'b', routing: 'elbow' };
+
+  assert.equal(hitTestEdge(straight, nodeMap, 200, 90), true);
+  assert.equal(hitTestEdge(straight, nodeMap, 200, 200), false);
+
+  assert.equal(hitTestEdge(curved, nodeMap, 200, 90), true);
+  assert.equal(hitTestEdge(curved, nodeMap, 120, 150), false);
+
+  assert.equal(hitTestEdge(elbow, nodeMap, 200, 90), true);
+  assert.equal(hitTestEdge(elbow, nodeMap, 200, 30), true);
+  assert.equal(hitTestEdge(elbow, nodeMap, 140, 120), false);
+
+  assert.equal(hitTestEdge({ id: 'bad', from: 'a', to: 'missing' }, nodeMap, 0, 0), false);
+});
+
+test('computeFreehandBounds normalizes relative points and enforces min 8px size', () => {
+  const b = computeFreehandBounds([
+    { x: 50, y: 80 },
+    { x: 52, y: 83 },
+  ]);
+  assert.equal(b.x, 50);
+  assert.equal(b.y, 80);
+  assert.equal(b.w, 8);
+  assert.equal(b.h, 8);
+  assert.deepEqual(b.points, [
+    { x: 0, y: 0 },
+    { x: 2, y: 3 },
+  ]);
+
+  const wide = computeFreehandBounds([
+    { x: -10, y: 20 },
+    { x: 30, y: 65 },
+  ]);
+  assert.deepEqual({ x: wide.x, y: wide.y, w: wide.w, h: wide.h }, { x: -10, y: 20, w: 40, h: 45 });
+  assert.deepEqual(wide.points, [
+    { x: 0, y: 0 },
+    { x: 40, y: 45 },
+  ]);
+
+  assert.deepEqual(computeFreehandBounds([]), { x: 0, y: 0, w: 8, h: 8, points: [] });
+});
+
+test('hitTestNode supports frame edgeOrHeader mode without breaking default hit test', () => {
+  const frame = { id: 'f1', kind: 'frame', x: 0, y: 0, w: 300, h: 200 };
+  // Inside interior of frame
+  assert.equal(hitTestNode(frame, 150, 120), true);
+  assert.equal(hitTestNode(frame, 150, 120, 6, true), false);
+  // Header bar (top 28px)
+  assert.equal(hitTestNode(frame, 150, 16, 6, true), true);
+  // Outer edge
+  assert.equal(hitTestNode(frame, 298, 120, 6, true), true);
+});
+
+test('SVG exports image nodes, arrowStart/arrowEnd flags, and textAlign', () => {
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const doc = createDocument({
+    nodes: [
+      { id: 'img1', kind: 'image', x: 0, y: 0, w: 120, h: 80, src: dataUrl },
+      { id: 'imgBad', kind: 'image', x: 0, y: 120, w: 120, h: 80, src: 'javascript:alert(1)' },
+      { id: 'r1', kind: 'rectangle', x: 200, y: 0, w: 180, h: 80, label: 'Left text', style: { textAlign: 'left' } },
+      { id: 'r2', kind: 'rectangle', x: 500, y: 0, w: 180, h: 80, label: 'Right text', style: { textAlign: 'right' } },
+    ],
+    edges: [
+      { id: 'plain', from: 'r1', to: 'r2', routing: 'straight', arrowEnd: false },
+    ],
+  });
+  const svg = exportToSVG(doc);
+  assert.ok(svg.includes(`<image href="${dataUrl}" x="0" y="0" width="120" height="80" preserveAspectRatio="xMidYMid meet"/>`));
+  assert.ok(!svg.includes('javascript:alert'));
+  assert.ok(svg.includes('text-anchor="start"'));
+  assert.ok(svg.includes('text-anchor="end"'));
+  // Plain line edge (arrowEnd: false, arrowStart undefined) emits only 1 <path> (no arrowhead path)
+  const edgeGroupMatch = svg.match(/<g fill="none" stroke="[^"]+" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">(.*?)<\/g>/);
+  assert.ok(edgeGroupMatch);
+  assert.equal((edgeGroupMatch[1].match(/<path /g) || []).length, 1);
+
+  // Bidirectional edge emits arrowhead path containing both start and end tips (4 'M ' subpaths)
+  const biDoc = createDocument({
+    nodes: [
+      { id: 'r1', kind: 'rectangle', x: 0, y: 0, w: 100, h: 60 },
+      { id: 'r2', kind: 'rectangle', x: 250, y: 0, w: 100, h: 60 },
+    ],
+    edges: [{ id: 'bi', from: 'r1', to: 'r2', routing: 'straight', arrowStart: true, arrowEnd: true }],
+  });
+  const biSvg = exportToSVG(biDoc);
+  const biGroup = biSvg.match(/<g fill="none" stroke="[^"]+" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">(.*?)<\/g>/);
+  assert.ok(biGroup);
+  const paths = biGroup[1].match(/<path d="[^"]+"/g) || [];
+  assert.equal(paths.length, 2);
+  assert.equal((paths[1].match(/M /g) || []).length, 4);
+});

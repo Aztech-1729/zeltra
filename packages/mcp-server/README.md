@@ -98,9 +98,9 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 
 ## Features Included in the Standalone Bundle
 - Full **`.zeltra.json` v1.0** schema & validator (`vendor/schema`)
-- From-scratch **Canvas 2D engine** with rough hand-drawn styling, visual diffs, choreographies & replay (`vendor/engine`)
-- Full-screen **Zeltra Web UI** with dark/light modes, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
-- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge** (`bin/zeltra-mcp.js`)
+- From-scratch **Canvas 2D engine** with rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
+- Full-screen **Zeltra Web UI v0.2** with dark/light modes, **right-click context menu**, **copy/cut/paste**, **images**, **15 tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
+- Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v2)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`)
 
 ---
 

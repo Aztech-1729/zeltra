@@ -1,42 +1,46 @@
-import { createDocument, createEdge, createNode, validateDocument } from '../schema/index.js';
+import { createDocument, createEdge, createNode, generateId, validateDocument } from '../schema/index.js';
 import {
   buildStateAtStep,
   buildShowcaseDocument,
   CHOREOGRAPHIES,
+  computeFreehandBounds,
   countDiffStats,
-  exportToPNG,
-  exportMermaid,
   exportExcalidraw,
-  importMermaid,
-  importExcalidraw,
+  exportMermaid,
+  exportToPNG,
   exportToSVG,
   findNodesInBounds,
   getDocumentBounds,
   getPendingDiffs,
+  getResizeHandles,
+  getSelectionBounds,
+  hitTestEdge,
   hitTestNode,
+  importExcalidraw,
+  importMermaid,
   interpolateCursor,
+  mergeBoards,
   proposeAddEdge,
   proposeAddNode,
+  recordBoardChanges,
   renderAgentCursor,
   renderEdge,
   renderNode,
   renderSpatialPrompt,
-  mergeBoards,
-  recordBoardChanges,
   resolveAllDiffs,
   resolveItemDiff,
 } from '../engine/index.js';
 
-// Local invoker fallback: no remote script or font downloads.
+// Local invoker fallback: zero remote script or font downloads (strict CSP safe).
 if (!('commandForElement' in HTMLButtonElement.prototype)) {
-  document.addEventListener('click', event => {
-    const b=event.target.closest?.('button[commandfor]');
+  document.addEventListener('click', (event) => {
+    const b = event.target.closest?.('button[commandfor]');
     if (!b) return;
-    const target=document.getElementById(b.getAttribute('commandfor'));
-    const command=b.getAttribute('command');
-    if (command==='toggle-popover' && target?.togglePopover) target.togglePopover();
-    if (command==='show-modal' && target?.showModal && !target.open) target.showModal();
-    if (command==='close' && target?.close) target.close();
+    const target = document.getElementById(b.getAttribute('commandfor'));
+    const command = b.getAttribute('command');
+    if (command === 'toggle-popover' && target?.togglePopover) target.togglePopover();
+    if (command === 'show-modal' && target?.showModal && !target.open) target.showModal();
+    if (command === 'close' && target?.close) target.close();
   });
 }
 if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -49,7 +53,7 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   });
 }
 
-// Focusgroup roving-tabindex fallback
+// Focusgroup roving-tabindex fallback for toolbar
 const toolbar = document.getElementById('main-toolbar');
 if (toolbar && !('focusGroup' in HTMLElement.prototype)) {
   const items = [...toolbar.querySelectorAll('button')];
@@ -72,6 +76,8 @@ if (toolbar && !('focusGroup' in HTMLElement.prototype)) {
 const STORAGE_KEY = 'zeltra-doc-v1';
 const THEME_KEY = 'zeltra-color-scheme';
 const SYNC_KEY = 'zeltra-sync-v1';
+const GRID_STEP = 12;
+
 const viewport = document.getElementById('viewport');
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -86,13 +92,45 @@ const tlPlayBtn = document.getElementById('tl-play');
 const tlSpeedBtn = document.getElementById('tl-speed');
 const sideDrawer = document.getElementById('side-drawer');
 const drawerToggle = document.getElementById('drawer-toggle');
+const inspector = document.getElementById('inspector');
+const inspectorToggle = document.getElementById('inspector-toggle');
+const edgeProps = document.getElementById('edge-props');
+const contextMenu = document.getElementById('context-menu');
+const contextAnchor = document.getElementById('context-anchor');
+const undoBtn = document.getElementById('btn-undo');
+const redoBtn = document.getElementById('btn-redo');
+const snapBtn = document.getElementById('btn-snap');
+const imageInput = document.getElementById('image-input');
+const cmdDialog = document.getElementById('command-dialog');
+const cmdInput = document.getElementById('cmd-input');
+const cmdList = document.getElementById('cmd-list');
+const helpDialog = document.getElementById('help-dialog');
 
 const state = {
   doc: buildShowcaseDocument(),
   camera: { x: 0, y: 0, zoom: 1 },
   tool: 'select',
   showGrid: true,
-  selectedId: null,
+  snapToGrid: false,
+  selectedIds: new Set(),
+  selectedEdgeId: null,
+  inspectorPinned: false,
+  clipboard: { nodes: [], edges: [] },
+  lastPointerWorld: { x: 0, y: 0 },
+  defaultStyle: {
+    stroke: '#0f172a',
+    fill: '#e0e7ff',
+    fillStyle: 'solid',
+    strokeWidth: 2,
+    strokeStyle: 'solid',
+    roughness: 1,
+    fontStyle: 'hand',
+    textAlign: 'center',
+    fontSize: 18,
+    opacity: 100,
+  },
+  undoStack: [],
+  redoStack: [],
   interaction: null,
   spacePressed: false,
   replayStep: null, // null = live head
@@ -101,7 +139,7 @@ const state = {
   trails: new Map(),
   pendingLoop: null,
   edgeFromId: null,
-  editingNodeId: null,
+  editingTarget: null, // { kind: 'node' | 'edge', id }
   needsRender: false,
   ws: null,
 };
@@ -121,43 +159,115 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
+function escapeHTML(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function snap(val) {
+  return state.snapToGrid ? Math.round(val / GRID_STEP) * GRID_STEP : val;
+}
+
+function canEdit() {
+  if (state.replayStep !== null || choreographyActive) {
+    toast('Return to Live before editing the board');
+    return false;
+  }
+  return true;
+}
+
+// Local Undo / Redo Snapshot Stack (independent of replay PR history)
+function pushUndo() {
+  try {
+    state.undoStack.push(JSON.stringify(state.doc));
+    if (state.undoStack.length > 60) state.undoStack.shift();
+    state.redoStack.length = 0;
+    updateUndoUI();
+  } catch {}
+}
+
+function updateUndoUI() {
+  undoBtn?.setAttribute('aria-disabled', String(state.undoStack.length === 0));
+  redoBtn?.setAttribute('aria-disabled', String(state.redoStack.length === 0));
+}
+
+function performUndo() {
+  if (!state.undoStack.length || !canEdit()) return;
+  state.redoStack.push(JSON.stringify(state.doc));
+  state.doc = JSON.parse(state.undoStack.pop());
+  state.selectedIds.clear();
+  state.selectedEdgeId = null;
+  hideReviewCard();
+  updateUndoUI();
+  save({ skipUndo: true });
+  updateUI();
+  requestRender();
+  toast('Undo');
+}
+
+function performRedo() {
+  if (!state.redoStack.length || !canEdit()) return;
+  state.undoStack.push(JSON.stringify(state.doc));
+  state.doc = JSON.parse(state.redoStack.pop());
+  state.selectedIds.clear();
+  state.selectedEdgeId = null;
+  hideReviewCard();
+  updateUndoUI();
+  save({ skipUndo: true });
+  updateUI();
+  requestRender();
+  toast('Redo');
+}
+
 // Revision and local draft are persisted together; never silently overwrite a conflict.
-const sync={storeId:null,revision:null,baseDoc:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
+const sync = { storeId: null, revision: null, baseDoc: null, dirty: false, generation: 0, pending: null, conflict: null, ready: false, clientId: crypto.randomUUID?.() || Math.random().toString(36).slice(2), retry: 0 };
 let retryTimer;
-let choreographyActive=false;
+let choreographyActive = false;
+
 function persistLocal() {
   try {
-    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,baseDoc:sync.baseDoc,dirty:sync.dirty}));
+    localStorage.setItem(SYNC_KEY, JSON.stringify({ doc: state.doc, storeId: sync.storeId, revision: sync.revision, baseDoc: sync.baseDoc, dirty: sync.dirty }));
   } catch { toast('Local storage unavailable. Export your board to avoid losing edits.'); }
 }
-function setSyncStatus(text,online=false) {
-  document.getElementById('mcp-dot').classList.toggle('online',online);
-  document.getElementById('mcp-text').textContent=text;
-  for (const id of ['menu-use-shared','menu-publish-draft']) document.getElementById(id).hidden=!sync.conflict;
+
+function setSyncStatus(text, online = false) {
+  document.getElementById('mcp-dot').classList.toggle('online', online);
+  document.getElementById('mcp-text').textContent = text;
+  for (const id of ['menu-use-shared', 'menu-publish-draft']) document.getElementById(id).hidden = !sync.conflict;
 }
+
 function busyEditing() {
-  return Boolean(state.interaction && state.interaction.mode!=='pan' || state.editingNodeId || choreographyActive);
+  return Boolean((state.interaction && state.interaction.mode !== 'pan') || state.editingTarget || choreographyActive);
 }
+
 function flushSync() {
-  if (!sync.ready || !sync.dirty || sync.pending || sync.conflict || busyEditing() || state.ws?.readyState!==WebSocket.OPEN) return;
-  const check=validateDocument(state.doc);
-  if(!check.ok){setSyncStatus('Invalid local draft');toast(check.errors[0]);return;}
-  const requestId=crypto.randomUUID?.()||String(Date.now())+'-'+sync.generation;
-  sync.pending={requestId,generation:sync.generation};
+  if (!sync.ready || !sync.dirty || sync.pending || sync.conflict || busyEditing() || state.ws?.readyState !== WebSocket.OPEN) return;
+  const check = validateDocument(state.doc);
+  if (!check.ok) { setSyncStatus('Invalid local draft'); toast(check.errors[0]); return; }
+  const requestId = crypto.randomUUID?.() || String(Date.now()) + '-' + sync.generation;
+  sync.pending = { requestId, generation: sync.generation };
   try {
-    state.ws.send(JSON.stringify({type:'doc_update',doc:state.doc,storeId:sync.storeId,revision:sync.revision,clientId:sync.clientId,requestId}));
-    setSyncStatus('Syncing…',true);
+    state.ws.send(JSON.stringify({ type: 'doc_update', doc: state.doc, storeId: sync.storeId, revision: sync.revision, clientId: sync.clientId, requestId }));
+    setSyncStatus('Syncing…', true);
   } catch {
-    sync.pending=null;sync.ready=false;setSyncStatus('Offline draft');
+    sync.pending = null; sync.ready = false; setSyncStatus('Offline draft');
     state.ws?.close();
   }
 }
+
 function save() {
   recordBoardChanges(state.doc);
-  sync.generation++;sync.dirty=true;
-  persistLocal();queueMicrotask(flushSync);
+  sync.generation++;
+  sync.dirty = true;
+  persistLocal();
+  queueMicrotask(flushSync);
 }
 
+// Coordinates
 function screenToWorld(sx, sy) {
   return {
     x: (sx - window.innerWidth / 2) / state.camera.zoom + state.camera.x,
@@ -170,6 +280,24 @@ function worldToScreen(wx, wy) {
     x: (wx - state.camera.x) * state.camera.zoom + window.innerWidth / 2,
     y: (wy - state.camera.y) * state.camera.zoom + window.innerHeight / 2,
   };
+}
+
+function getSelectedNodes() {
+  return state.doc.nodes.filter((n) => state.selectedIds.has(n.id));
+}
+
+function expandSelectionWithGroups(seedIds) {
+  const out = new Set(seedIds);
+  const groupIds = new Set();
+  for (const n of state.doc.nodes) {
+    if (out.has(n.id) && n.groupId) groupIds.add(n.groupId);
+  }
+  if (groupIds.size) {
+    for (const n of state.doc.nodes) {
+      if (n.groupId && groupIds.has(n.groupId)) out.add(n.id);
+    }
+  }
+  return out;
 }
 
 function requestRender() {
@@ -188,15 +316,17 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-function fitBoard() {
-  const b = getDocumentBounds(state.doc, 72);
+function fitBoard(targetNodes = null) {
+  const subset = targetNodes && targetNodes.length ? { nodes: targetNodes } : state.doc;
+  const b = getDocumentBounds(subset, 72);
+  const leftPad = !inspector.classList.contains('hidden') && innerWidth > 900 ? 240 : 40;
   const rightPad = sideDrawer.classList.contains('hidden') ? 40 : 350;
   const topPad = 110;
   const botPad = 90;
-  const availW = Math.max(200, innerWidth - rightPad - 40);
+  const availW = Math.max(200, innerWidth - leftPad - rightPad);
   const availH = Math.max(200, innerHeight - topPad - botPad);
-  const zoom = Math.max(0.35, Math.min(1.18, Math.min(availW / b.w, availH / b.h)));
-  const shiftX = -((rightPad - 40) / 2);
+  const zoom = Math.max(0.25, Math.min(1.25, Math.min(availW / b.w, availH / b.h)));
+  const shiftX = (leftPad - rightPad) / 2;
   state.camera = { x: b.x + b.w / 2 - shiftX / zoom, y: b.y + b.h / 2 - ((topPad - botPad) / 2) / zoom, zoom };
   document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
   requestRender();
@@ -223,6 +353,7 @@ function draw() {
     : { nodes: state.doc.nodes, edges: state.doc.edges };
 
   const nodeMap = new Map(viewState.nodes.map((n) => [n.id, n]));
+  const onImageLoad = () => requestRender();
 
   ctx.save();
   ctx.translate(innerWidth / 2, innerHeight / 2);
@@ -231,21 +362,75 @@ function draw() {
 
   // Frames behind
   for (const n of viewState.nodes) {
-    if (n.kind === 'frame') renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom });
+    if (n.kind === 'frame') {
+      renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
+    }
   }
   // Edges
   for (const e of viewState.edges) {
-    renderEdge(ctx, e, nodeMap, { isDark: dark });
+    renderEdge(ctx, e, nodeMap, { isDark: dark, isSelected: e.id === state.selectedEdgeId && state.replayStep === null });
   }
-  // Nodes
+  // Foreground Nodes
   for (const n of viewState.nodes) {
-    if (n.kind !== 'frame') renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom });
-    if (n.id === state.selectedId && state.replayStep === null) {
+    if (n.kind !== 'frame') {
+      renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
+    }
+  }
+
+  // Selection Bounding Box & 8 Resize Handles
+  if (state.replayStep === null && state.selectedIds.size > 0) {
+    const selNodes = viewState.nodes.filter((n) => state.selectedIds.has(n.id));
+    const accent = dark ? '#818cf8' : '#5b50e6';
+    const pad = 6 / state.camera.zoom;
+
+    if (selNodes.length > 1) {
+      for (const n of selNodes) {
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.2 / state.camera.zoom;
+        ctx.strokeRect(n.x - 3 / state.camera.zoom, n.y - 3 / state.camera.zoom, n.w + 6 / state.camera.zoom, n.h + 6 / state.camera.zoom);
+        ctx.restore();
+      }
+    }
+
+    const sb = getSelectionBounds(selNodes);
+    if (sb) {
+      const box = { x: sb.x - pad, y: sb.y - pad, w: sb.w + pad * 2, h: sb.h + pad * 2 };
+      const allLocked = selNodes.every((n) => n.locked);
+      ctx.save();
+      ctx.strokeStyle = allLocked ? '#f59e0b' : accent;
+      ctx.lineWidth = 1.6 / state.camera.zoom;
+      ctx.setLineDash([5 / state.camera.zoom, 4 / state.camera.zoom]);
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+      ctx.setLineDash([]);
+
+      if (selNodes.length === 1 && !allLocked && selNodes[0].kind !== 'freehand') {
+        const hs = 8 / state.camera.zoom;
+        for (const h of getResizeHandles(box)) {
+          ctx.fillStyle = dark ? '#0f172a' : '#ffffff';
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.6 / state.camera.zoom;
+          ctx.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
+          ctx.strokeRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // Pending edge preview line while connecting
+  if (state.edgeFromId && (state.tool === 'edge' || state.tool === 'line')) {
+    const src = nodeMap.get(state.edgeFromId);
+    if (src) {
       ctx.save();
       ctx.strokeStyle = dark ? '#818cf8' : '#5b50e6';
-      ctx.lineWidth = 1.6 / state.camera.zoom;
-      ctx.setLineDash([4 / state.camera.zoom, 3 / state.camera.zoom]);
-      ctx.strokeRect(n.x - 5, n.y - 5, n.w + 10, n.h + 10);
+      ctx.lineWidth = 2 / state.camera.zoom;
+      ctx.setLineDash([6 / state.camera.zoom, 4 / state.camera.zoom]);
+      ctx.beginPath();
+      ctx.moveTo(src.x + src.w / 2, src.y + src.h / 2);
+      ctx.lineTo(state.lastPointerWorld.x, state.lastPointerWorld.y);
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -255,7 +440,37 @@ function draw() {
     for (const sp of state.doc.spatialPrompts || []) renderSpatialPrompt(ctx, sp);
   }
 
-  // Active red lasso stroke while drawing Circle-to-Edit
+  // Active Marquee Selection Box
+  if (state.interaction?.mode === 'marquee') {
+    const m = state.interaction;
+    const x = Math.min(m.sx, m.cx);
+    const y = Math.min(m.sy, m.cy);
+    const w = Math.abs(m.cx - m.sx);
+    const h = Math.abs(m.cy - m.sy);
+    ctx.save();
+    ctx.fillStyle = dark ? 'rgba(129, 140, 248, 0.14)' : 'rgba(91, 80, 230, 0.1)';
+    ctx.strokeStyle = dark ? '#818cf8' : '#5b50e6';
+    ctx.lineWidth = 1.4 / state.camera.zoom;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // Active Freehand Pen Preview
+  if (state.interaction?.mode === 'pen' && state.interaction.pts.length > 1) {
+    ctx.save();
+    ctx.strokeStyle = isDark() && ['#0f172a', '#1e293b', '#1e1e1e', '#000000'].includes(state.defaultStyle.stroke.toLowerCase()) ? '#e2e8f0' : state.defaultStyle.stroke;
+    ctx.lineWidth = state.defaultStyle.strokeWidth || 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(state.interaction.pts[0].x, state.interaction.pts[0].y);
+    for (const p of state.interaction.pts.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Active Circle-to-Edit Lasso Preview
   if (state.interaction?.mode === 'circle-edit' && state.interaction.pts.length > 1) {
     ctx.save();
     ctx.strokeStyle = '#ef4444';
@@ -277,10 +492,511 @@ function draw() {
   ctx.restore();
 }
 
+// Inspector Sync & Actions
+function setInspectorOpen(open) {
+  inspector.classList.toggle('hidden', !open);
+  inspectorToggle?.setAttribute('aria-pressed', String(open));
+}
+
+inspectorToggle?.addEventListener('click', () => {
+  state.inspectorPinned = inspector.classList.contains('hidden');
+  setInspectorOpen(state.inspectorPinned);
+  requestRender();
+});
+
+function syncInspector() {
+  const selNodes = getSelectedNodes();
+  const selEdge = state.selectedEdgeId ? state.doc.edges.find((e) => e.id === state.selectedEdgeId) : null;
+  edgeProps?.classList.toggle('hidden', !selEdge);
+
+  const srcStyle = selNodes.length
+    ? { ...state.defaultStyle, ...(selNodes[0].style || {}) }
+    : selEdge
+      ? { ...state.defaultStyle, ...(selEdge.style || {}) }
+      : state.defaultStyle;
+
+  document.querySelectorAll('#stroke-swatches .swatch').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.color?.toLowerCase() === (srcStyle.stroke || '').toLowerCase()));
+  });
+  document.querySelectorAll('#bg-swatches .swatch').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.color?.toLowerCase() === (srcStyle.fill || '').toLowerCase()));
+  });
+
+  if (/^#[0-9a-f]{6}$/i.test(srcStyle.stroke || '')) document.getElementById('stroke-custom').value = srcStyle.stroke;
+  if (/^#[0-9a-f]{6}$/i.test(srcStyle.fill || '')) document.getElementById('bg-custom').value = srcStyle.fill;
+
+  document.querySelectorAll('.seg-row[data-prop]').forEach((row) => {
+    const prop = row.dataset.prop;
+    const val = String(srcStyle[prop] ?? (prop === 'textAlign' ? 'center' : ''));
+    row.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === val)));
+  });
+
+  const fs = srcStyle.fontSize || 18;
+  document.getElementById('fontsize-slider').value = String(fs);
+  document.getElementById('fontsize-val').textContent = `${fs}px`;
+
+  const op = srcStyle.opacity ?? 100;
+  document.getElementById('opacity-slider').value = String(op);
+  document.getElementById('opacity-val').textContent = `${op}%`;
+
+  if (selEdge) {
+    document.querySelectorAll('.seg-row[data-edge-prop="routing"] .seg-btn').forEach((b) => {
+      b.setAttribute('aria-pressed', String((selEdge.routing || 'curved') === b.dataset.value));
+    });
+    document.getElementById('edge-arrow-start').setAttribute('aria-pressed', String(selEdge.arrowStart === true));
+    document.getElementById('edge-arrow-end').setAttribute('aria-pressed', String(selEdge.arrowEnd !== false));
+  }
+
+  const lockBtn = document.getElementById('act-lock');
+  if (lockBtn) lockBtn.setAttribute('aria-pressed', String(selNodes.length > 0 && selNodes.every((n) => n.locked)));
+}
+
+function applyStyleProp(key, val) {
+  state.defaultStyle[key] = val;
+  const selNodes = getSelectedNodes().filter((n) => !n.locked);
+  const selEdge = state.selectedEdgeId ? state.doc.edges.find((e) => e.id === state.selectedEdgeId) : null;
+  if (!selNodes.length && !selEdge) { syncInspector(); return; }
+  if (!canEdit()) return;
+  pushUndo();
+  for (const n of selNodes) {
+    n.style = { ...(n.style || {}), [key]: val };
+  }
+  if (selEdge && ['stroke', 'strokeWidth', 'strokeStyle', 'roughness'].includes(key)) {
+    selEdge.style = { ...(selEdge.style || {}), [key]: val };
+  }
+  save(); syncInspector(); requestRender();
+}
+
+document.querySelectorAll('#stroke-swatches .swatch').forEach((b) => b.addEventListener('click', () => applyStyleProp('stroke', b.dataset.color)));
+document.getElementById('stroke-custom')?.addEventListener('input', (e) => applyStyleProp('stroke', e.target.value));
+document.querySelectorAll('#bg-swatches .swatch').forEach((b) => b.addEventListener('click', () => applyStyleProp('fill', b.dataset.color)));
+document.getElementById('bg-custom')?.addEventListener('input', (e) => applyStyleProp('fill', e.target.value));
+
+document.querySelectorAll('.seg-row[data-prop]').forEach((row) => {
+  const prop = row.dataset.prop;
+  row.querySelectorAll('.seg-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      const raw = b.dataset.value;
+      const val = prop === 'strokeWidth' || prop === 'roughness' ? Number(raw) : raw;
+      applyStyleProp(prop, val);
+    });
+  });
+});
+
+document.getElementById('fontsize-slider')?.addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  document.getElementById('fontsize-val').textContent = `${val}px`;
+  applyStyleProp('fontSize', val);
+});
+document.getElementById('opacity-slider')?.addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  document.getElementById('opacity-val').textContent = `${val}%`;
+  applyStyleProp('opacity', val);
+});
+
+// Edge props
+document.querySelectorAll('.seg-row[data-edge-prop="routing"] .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    const edge = state.doc.edges.find((e) => e.id === state.selectedEdgeId);
+    if (!edge || !canEdit()) return;
+    pushUndo();
+    edge.routing = b.dataset.value;
+    save(); syncInspector(); requestRender();
+  });
+});
+document.getElementById('edge-arrow-start')?.addEventListener('click', () => {
+  const edge = state.doc.edges.find((e) => e.id === state.selectedEdgeId);
+  if (!edge || !canEdit()) return;
+  pushUndo();
+  edge.arrowStart = edge.arrowStart === true ? undefined : true;
+  save(); syncInspector(); requestRender();
+});
+document.getElementById('edge-arrow-end')?.addEventListener('click', () => {
+  const edge = state.doc.edges.find((e) => e.id === state.selectedEdgeId);
+  if (!edge || !canEdit()) return;
+  pushUndo();
+  edge.arrowEnd = edge.arrowEnd === false ? undefined : false;
+  save(); syncInspector(); requestRender();
+});
+
+// Core Editing Actions (shared by Context Menu, Inspector, Shortcuts & Command Palette)
+function selectAll() {
+  state.selectedIds = new Set(state.doc.nodes.map((n) => n.id));
+  state.selectedEdgeId = null;
+  hideReviewCard();
+  syncInspector();
+  requestRender();
+  toast(`Selected ${state.selectedIds.size} elements`);
+}
+
+function deleteSelected() {
+  if (!canEdit()) return;
+  if (state.selectedEdgeId) {
+    pushUndo();
+    state.doc.edges = state.doc.edges.filter((e) => e.id !== state.selectedEdgeId);
+    state.selectedEdgeId = null;
+    save(); updateUI(); syncInspector(); requestRender();
+    toast('Connector deleted');
+    return;
+  }
+  const removable = getSelectedNodes().filter((n) => !n.locked);
+  if (!removable.length) {
+    if (state.selectedIds.size) toast('Selection is locked — unlock first');
+    return;
+  }
+  pushUndo();
+  const remIds = new Set(removable.map((n) => n.id));
+  state.doc.nodes = state.doc.nodes.filter((n) => !remIds.has(n.id));
+  state.doc.edges = state.doc.edges.filter((ed) => !remIds.has(ed.from) && !remIds.has(ed.to));
+  state.selectedIds.clear();
+  hideReviewCard();
+  save(); updateUI(); syncInspector(); requestRender();
+  toast(`Deleted ${remIds.size} element${remIds.size === 1 ? '' : 's'}`);
+}
+
+function copySelected() {
+  const nodes = getSelectedNodes();
+  if (!nodes.length) return false;
+  const ids = new Set(nodes.map((n) => n.id));
+  const edges = state.doc.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+  state.clipboard = { nodes: structuredClone(nodes), edges: structuredClone(edges) };
+  try {
+    navigator.clipboard?.writeText?.(JSON.stringify({ app: 'zeltra-clipboard', ...state.clipboard })).catch(() => {});
+  } catch {}
+  toast(`Copied ${nodes.length} element${nodes.length === 1 ? '' : 's'}`);
+  return true;
+}
+
+function cutSelected() {
+  if (!canEdit()) return;
+  if (copySelected()) deleteSelected();
+}
+
+function pasteClipboard(targetWorld = null) {
+  if (!canEdit()) return;
+  const { nodes, edges } = state.clipboard;
+  if (!nodes.length) return toast('Clipboard is empty');
+  pushUndo();
+  const sb = getSelectionBounds(nodes);
+  const dx = targetWorld && sb ? targetWorld.x - (sb.x + sb.w / 2) : 32;
+  const dy = targetWorld && sb ? targetWorld.y - (sb.y + sb.h / 2) : 32;
+  const idMap = new Map();
+  const groupMap = new Map();
+  const pastedNodes = nodes.map((n) => {
+    const newId = generateId('node');
+    idMap.set(n.id, newId);
+    let newGroup;
+    if (n.groupId) {
+      if (!groupMap.has(n.groupId)) groupMap.set(n.groupId, generateId('grp'));
+      newGroup = groupMap.get(n.groupId);
+    }
+    return createNode({
+      ...structuredClone(n),
+      id: newId,
+      groupId: newGroup,
+      locked: false,
+      x: snap(n.x + dx),
+      y: snap(n.y + dy),
+      seed: Math.floor(Math.random() * 1_000_000),
+      diff: { state: 'committed', proposedBy: null, reason: null, diffGroupId: null, previous: null },
+    });
+  });
+  const pastedEdges = edges
+    .filter((e) => idMap.has(e.from) && idMap.has(e.to))
+    .map((e) => createEdge({
+      ...structuredClone(e),
+      id: generateId('edge'),
+      from: idMap.get(e.from),
+      to: idMap.get(e.to),
+      diff: { state: 'committed', proposedBy: null, reason: null, diffGroupId: null, previous: null },
+    }));
+
+  state.doc.nodes.push(...pastedNodes);
+  state.doc.edges.push(...pastedEdges);
+  state.selectedIds = new Set(pastedNodes.map((n) => n.id));
+  state.selectedEdgeId = null;
+  save(); updateUI(); syncInspector(); requestRender();
+  toast(`Pasted ${pastedNodes.length} element${pastedNodes.length === 1 ? '' : 's'}`);
+}
+
+function duplicateSelected() {
+  if (!canEdit()) return;
+  if (copySelected()) pasteClipboard(null);
+}
+
+function reorderLayer(mode) {
+  if (!canEdit() || !state.selectedIds.size) return;
+  pushUndo();
+  const arr = state.doc.nodes;
+  if (mode === 'front') {
+    state.doc.nodes = [...arr.filter((n) => !state.selectedIds.has(n.id)), ...arr.filter((n) => state.selectedIds.has(n.id))];
+  } else if (mode === 'back') {
+    state.doc.nodes = [...arr.filter((n) => state.selectedIds.has(n.id)), ...arr.filter((n) => !state.selectedIds.has(n.id))];
+  } else if (mode === 'up') {
+    for (let i = arr.length - 2; i >= 0; i--) {
+      if (state.selectedIds.has(arr[i].id) && !state.selectedIds.has(arr[i + 1].id)) {
+        [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]];
+      }
+    }
+  } else if (mode === 'down') {
+    for (let i = 1; i < arr.length; i++) {
+      if (state.selectedIds.has(arr[i].id) && !state.selectedIds.has(arr[i - 1].id)) {
+        [arr[i], arr[i - 1]] = [arr[i - 1], arr[i]];
+      }
+    }
+  }
+  save(); requestRender();
+}
+
+function groupSelected() {
+  if (!canEdit()) return;
+  const sel = getSelectedNodes();
+  if (sel.length < 2) return toast('Select 2+ elements to group');
+  pushUndo();
+  const gid = generateId('grp');
+  sel.forEach((n) => (n.groupId = gid));
+  save(); requestRender();
+  toast(`Grouped ${sel.length} elements`);
+}
+
+function ungroupSelected() {
+  if (!canEdit()) return;
+  const sel = getSelectedNodes().filter((n) => n.groupId);
+  if (!sel.length) return;
+  pushUndo();
+  sel.forEach((n) => delete n.groupId);
+  save(); requestRender();
+  toast('Ungrouped selection');
+}
+
+function toggleLockSelected() {
+  if (!canEdit()) return;
+  const sel = getSelectedNodes();
+  if (!sel.length) return;
+  pushUndo();
+  const next = !sel.every((n) => n.locked);
+  sel.forEach((n) => {
+    if (next) n.locked = true;
+    else delete n.locked;
+  });
+  save(); syncInspector(); requestRender();
+  toast(next ? 'Locked selection' : 'Unlocked selection');
+}
+
+function alignSelected(axis) {
+  if (!canEdit()) return;
+  const sel = getSelectedNodes().filter((n) => !n.locked);
+  if (sel.length < 2) return toast('Select 2+ unlocked elements to align');
+  const sb = getSelectionBounds(sel);
+  if (!sb) return;
+  pushUndo();
+  for (const n of sel) {
+    if (axis === 'left') n.x = sb.x;
+    else if (axis === 'right') n.x = sb.x + sb.w - n.w;
+    else if (axis === 'center') n.x = sb.x + (sb.w - n.w) / 2;
+    else if (axis === 'top') n.y = sb.y;
+    else if (axis === 'bottom') n.y = sb.y + sb.h - n.h;
+    else if (axis === 'middle') n.y = sb.y + (sb.h - n.h) / 2;
+  }
+  save(); requestRender();
+  toast(`Aligned ${axis}`);
+}
+
+async function copyPNGToClipboard() {
+  try {
+    const dataURL = exportToPNG(state.doc, { isDark: isDark(), withBackground: true });
+    const blob = await (await fetch(dataURL)).blob();
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    toast('Copied board image to clipboard!');
+  } catch {
+    toast('Clipboard image copy blocked — use Export → PNG instead');
+  }
+}
+
+// Wire Inspector buttons
+document.getElementById('align-left')?.addEventListener('click', () => alignSelected('left'));
+document.getElementById('align-center')?.addEventListener('click', () => alignSelected('center'));
+document.getElementById('align-right')?.addEventListener('click', () => alignSelected('right'));
+document.getElementById('align-top')?.addEventListener('click', () => alignSelected('top'));
+document.getElementById('align-middle')?.addEventListener('click', () => alignSelected('middle'));
+document.getElementById('align-bottom')?.addEventListener('click', () => alignSelected('bottom'));
+
+document.getElementById('act-back')?.addEventListener('click', () => reorderLayer('back'));
+document.getElementById('act-down')?.addEventListener('click', () => reorderLayer('down'));
+document.getElementById('act-up')?.addEventListener('click', () => reorderLayer('up'));
+document.getElementById('act-front')?.addEventListener('click', () => reorderLayer('front'));
+document.getElementById('act-group')?.addEventListener('click', () => {
+  const sel = getSelectedNodes();
+  if (sel.length && sel.every((n) => n.groupId)) ungroupSelected();
+  else groupSelected();
+});
+document.getElementById('act-lock')?.addEventListener('click', toggleLockSelected);
+document.getElementById('act-dup')?.addEventListener('click', duplicateSelected);
+document.getElementById('act-del')?.addEventListener('click', deleteSelected);
+
+// Image Insertion (File Picker, Drag-Drop & Clipboard Paste!)
+function insertImageDataURL(dataUrl, label = 'Image', posWorld = null) {
+  if (!canEdit()) return;
+  if (!/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(dataUrl)) {
+    return toast('Only PNG, JPEG, GIF, or WebP images are supported');
+  }
+  if (dataUrl.length > 5_400_000) return toast('Image exceeds 4 MB safe limit');
+  const img = new Image();
+  img.onload = () => {
+    const maxW = 420;
+    const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+    const w = Math.max(48, Math.round(img.naturalWidth * scale));
+    const h = Math.max(48, Math.round(img.naturalHeight * scale));
+    const center = posWorld || state.camera;
+    pushUndo();
+    const node = createNode({
+      kind: 'image',
+      x: snap(center.x - w / 2),
+      y: snap(center.y - h / 2),
+      w,
+      h,
+      label,
+      src: dataUrl,
+      style: { stroke: '#64748b', strokeWidth: 1, fill: 'transparent' },
+    });
+    state.doc.nodes.push(node);
+    state.selectedIds = new Set([node.id]);
+    state.selectedEdgeId = null;
+    save(); updateUI(); syncInspector(); requestRender();
+    toast('Image added!');
+  };
+  img.onerror = () => toast('Could not load image');
+  img.src = dataUrl;
+}
+
+function readAndInsertImageFile(file, posWorld = null) {
+  if (!file || !/^image\/(?:png|jpeg|jpg|gif|webp)$/i.test(file.type)) {
+    return toast('Unsupported image type (use PNG, JPG, GIF, or WebP)');
+  }
+  if (file.size > 3.8 * 1024 * 1024) return toast('Image exceeds 3.8 MB limit');
+  const reader = new FileReader();
+  reader.onload = () => insertImageDataURL(String(reader.result), file.name, posWorld);
+  reader.readAsDataURL(file);
+}
+
+imageInput?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (file) readAndInsertImageFile(file, state.lastPointerWorld);
+  e.target.value = '';
+});
+
+viewport.addEventListener('dragover', (e) => e.preventDefault());
+viewport.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  const pt = screenToWorld(e.clientX, e.clientY);
+  if (/^image\//i.test(file.type)) {
+    readAndInsertImageFile(file, pt);
+  } else if (/\.(json|mmd|mermaid|excalidraw)$/i.test(file.name)) {
+    await importDiagramFile(file);
+  }
+});
+
+addEventListener('paste', (e) => {
+  if (document.activeElement?.matches('input, textarea') || state.editingTarget) return;
+  const items = [...(e.clipboardData?.items || [])];
+  const imgItem = items.find((it) => /^image\/(?:png|jpeg|gif|webp)$/i.test(it.type));
+  if (imgItem) {
+    e.preventDefault();
+    readAndInsertImageFile(imgItem.getAsFile(), state.lastPointerWorld);
+    return;
+  }
+  const text = e.clipboardData?.getData('text/plain');
+  if (text && text.includes('"zeltra-clipboard"')) {
+    e.preventDefault();
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed.nodes)) {
+        state.clipboard = { nodes: parsed.nodes, edges: parsed.edges || [] };
+        pasteClipboard(state.lastPointerWorld);
+      }
+    } catch {}
+    return;
+  }
+  if (state.clipboard.nodes.length) {
+    e.preventDefault();
+    pasteClipboard(state.lastPointerWorld);
+  }
+});
+
+// Right-Click Native Context Menu (Modern Web Guidance Popover + Anchor Positioning)
+function closeContextMenu() {
+  try { contextMenu?.hidePopover(); } catch {}
+}
+
+function openContextMenu(clientX, clientY) {
+  if (!contextMenu) return;
+  const worldPt = screenToWorld(clientX, clientY);
+  state.lastPointerWorld = worldPt;
+
+  const hit = findNodeAt(worldPt);
+  const edgeHit = !hit ? findEdgeAt(worldPt) : null;
+  if (hit && !state.selectedIds.has(hit.id)) {
+    state.selectedIds = expandSelectionWithGroups([hit.id]);
+    state.selectedEdgeId = null;
+    syncInspector();
+    requestRender();
+  } else if (edgeHit) {
+    state.selectedIds.clear();
+    state.selectedEdgeId = edgeHit.id;
+    syncInspector();
+    requestRender();
+  }
+
+  const mw = 232;
+  const mh = 430;
+  const x = Math.max(8, Math.min(innerWidth - mw, clientX));
+  const y = Math.max(8, Math.min(innerHeight - Math.min(mh, innerHeight - 20), clientY));
+
+  if (CSS.supports('anchor-name: --a') && contextAnchor) {
+    contextAnchor.style.left = `${x}px`;
+    contextAnchor.style.top = `${y}px`;
+    try { contextMenu.showPopover({ source: contextAnchor }); } catch { contextMenu.showPopover(); }
+  } else {
+    contextMenu.style.left = `${x}px`;
+    contextMenu.style.top = `${y}px`;
+    contextMenu.showPopover();
+  }
+}
+
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  openContextMenu(e.clientX, e.clientY);
+});
+
+contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const act = btn.dataset.ctx;
+    closeContextMenu();
+    if (act === 'cut') cutSelected();
+    else if (act === 'copy') copySelected();
+    else if (act === 'paste') pasteClipboard(state.lastPointerWorld);
+    else if (act === 'copy-png') copyPNGToClipboard();
+    else if (act === 'duplicate') duplicateSelected();
+    else if (act === 'bring-front') reorderLayer('front');
+    else if (act === 'bring-forward') reorderLayer('up');
+    else if (act === 'send-backward') reorderLayer('down');
+    else if (act === 'send-back') reorderLayer('back');
+    else if (act === 'group') groupSelected();
+    else if (act === 'ungroup') ungroupSelected();
+    else if (act === 'lock') toggleLockSelected();
+    else if (act === 'insert-image') imageInput?.click();
+    else if (act === 'select-all') selectAll();
+    else if (act === 'fit') fitBoard();
+    else if (act === 'delete') deleteSelected();
+  });
+});
+
+// UI Update
 function updateUI() {
   const stats = countDiffStats(state.doc);
-  const diffBar = document.getElementById('diff-bar');
-  diffBar.classList.toggle('hidden', stats.total === 0);
+  document.getElementById('diff-bar').classList.toggle('hidden', stats.total === 0);
   document.getElementById('stat-added').textContent = stats.added;
   document.getElementById('stat-mod').textContent = stats.modified;
   document.getElementById('stat-del').textContent = stats.deleted;
@@ -305,11 +1021,8 @@ function updateUI() {
       tlPlayBtn.textContent = '▶';
       state.replayStep = h.step === total ? null : h.step;
       const last = h.cursorPath?.at(-1);
-      if (last && ag.cursor) {
-        ag.cursor.x = last.x; ag.cursor.y = last.y; ag.cursor.active = true;
-      }
-      updateUI();
-      requestRender();
+      if (last && ag.cursor) { ag.cursor.x = last.x; ag.cursor.y = last.y; ag.cursor.active = true; }
+      updateUI(); requestRender();
     });
     replayList.appendChild(btn);
   }
@@ -334,29 +1047,23 @@ function updateUI() {
       </div>`;
     card.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
+        pushUndo();
         resolveItemDiff(state.doc, b.dataset.id, b.dataset.act);
-        hideReviewCard();
-        save(); updateUI(); requestRender();
+        hideReviewCard(); save(); updateUI(); requestRender();
         toast(b.dataset.act === 'accept' ? 'Change accepted!' : 'Change rejected');
       });
     });
     diffList.appendChild(card);
   }
 
-  // JSON tab sync
   if (!sideDrawer.classList.contains('hidden')) {
     document.getElementById('json-input').value = JSON.stringify(state.doc, null, 2);
   }
-}
-
-function escapeHTML(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  syncInspector();
 }
 
 function showReviewCardForNode(node) {
-  if (!node || !node.diff || node.diff.state === 'committed' || state.replayStep !== null) {
-    return hideReviewCard();
-  }
+  if (!node || !node.diff || node.diff.state === 'committed' || state.replayStep !== null) return hideReviewCard();
   const ag = state.doc.agents.find((a) => a.id === node.diff.proposedBy);
   document.getElementById('review-agent').textContent = ag ? `${ag.role} proposed` : 'Agent proposed';
   const badge = document.getElementById('review-badge');
@@ -378,59 +1085,45 @@ function hideReviewCard() {
 
 document.getElementById('review-accept').addEventListener('click', () => {
   const id = reviewCard.dataset.targetId;
-  if (id && resolveItemDiff(state.doc, id, 'accept')) {
-    hideReviewCard(); save(); updateUI(); requestRender(); toast('Change accepted!');
-  }
+  if (id) { pushUndo(); if (resolveItemDiff(state.doc, id, 'accept')) { hideReviewCard(); save(); updateUI(); requestRender(); toast('Change accepted!'); } }
 });
 document.getElementById('review-reject').addEventListener('click', () => {
   const id = reviewCard.dataset.targetId;
-  if (id && resolveItemDiff(state.doc, id, 'reject')) {
-    hideReviewCard(); save(); updateUI(); requestRender(); toast('Change rejected');
-  }
+  if (id) { pushUndo(); if (resolveItemDiff(state.doc, id, 'reject')) { hideReviewCard(); save(); updateUI(); requestRender(); toast('Change rejected'); } }
 });
 document.getElementById('btn-accept-all').addEventListener('click', () => {
+  pushUndo();
   const n = resolveAllDiffs(state.doc, 'accept');
   hideReviewCard(); save(); updateUI(); requestRender(); toast(`Accepted ${n} changes!`);
 });
 document.getElementById('btn-reject-all').addEventListener('click', () => {
+  pushUndo();
   const n = resolveAllDiffs(state.doc, 'reject');
   hideReviewCard(); save(); updateUI(); requestRender(); toast(`Rejected ${n} changes`);
 });
 
-// Live Replay Playback Loop (Smooth Cursor Paths + Trails!)
+// Replay Loop
 let replayTimer = null;
 function startReplay() {
   if (!state.doc.history.length) return;
   if (state.speed === 0) {
-    state.replayStep = null;
-    state.playing = false;
-    tlPlayBtn.textContent = '▶';
-    updateUI(); requestRender();
-    return;
+    state.replayStep = null; state.playing = false; tlPlayBtn.textContent = '▶';
+    updateUI(); requestRender(); return;
   }
-  state.playing = true;
-  tlPlayBtn.textContent = '⏸';
+  state.playing = true; tlPlayBtn.textContent = '⏸';
   let stepIdx = state.replayStep !== null && state.replayStep < state.doc.history.length ? state.replayStep : 0;
-  state.trails.clear();
-  hideReviewCard();
-
+  state.trails.clear(); hideReviewCard();
   const stepDuration = state.speed === 3 ? 280 : 720;
 
   function playStep() {
     if (!state.playing) return;
     if (stepIdx >= state.doc.history.length) {
-      state.playing = false;
-      state.replayStep = null;
-      tlPlayBtn.textContent = '▶';
-      updateUI(); requestRender();
-      toast('Replay complete — back to Live!');
-      return;
+      state.playing = false; state.replayStep = null; tlPlayBtn.textContent = '▶';
+      updateUI(); requestRender(); toast('Replay complete — back to Live!'); return;
     }
-
     const entry = state.doc.history[stepIdx];
     const ag = state.doc.agents.find((a) => a.id === entry.agentId);
     const startTime = performance.now();
-
     function frame(now) {
       if (!state.playing) return;
       const p = Math.min(1, (now - startTime) / stepDuration);
@@ -445,15 +1138,8 @@ function startReplay() {
         }
       }
       requestRender();
-      if (p < 1) {
-        replayTimer = requestAnimationFrame(frame);
-      } else {
-        stepIdx++;
-        state.replayStep = stepIdx;
-        updateUI();
-        requestRender();
-        setTimeout(playStep, state.speed === 3 ? 40 : 120);
-      }
+      if (p < 1) replayTimer = requestAnimationFrame(frame);
+      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); setTimeout(playStep, state.speed === 3 ? 40 : 120); }
     }
     replayTimer = requestAnimationFrame(frame);
   }
@@ -471,140 +1157,278 @@ tlScrubber.addEventListener('input', () => {
   stopReplay();
   const v = Number(tlScrubber.value);
   state.replayStep = v >= state.doc.history.length ? null : v;
-  hideReviewCard();
-  updateUI(); requestRender();
+  hideReviewCard(); updateUI(); requestRender();
 });
 tlSpeedBtn.addEventListener('click', () => {
   state.speed = state.speed === 1 ? 3 : state.speed === 3 ? 0 : 1;
   tlSpeedBtn.textContent = state.speed === 0 ? 'Instant' : `${state.speed}x`;
 });
-document.getElementById('btn-replay-play').addEventListener('click', () => {
-  state.replayStep = 0;
-  startReplay();
+document.getElementById('btn-replay-play').addEventListener('click', () => { state.replayStep = 0; startReplay(); });
+undoBtn?.addEventListener('click', performUndo);
+redoBtn?.addEventListener('click', performRedo);
+snapBtn?.addEventListener('click', () => {
+  state.snapToGrid = !state.snapToGrid;
+  snapBtn.setAttribute('aria-pressed', String(state.snapToGrid));
+  toast(state.snapToGrid ? 'Snap to grid ON' : 'Snap to grid OFF');
 });
+document.getElementById('btn-help')?.addEventListener('click', () => helpDialog?.showModal());
 
-// Export WebM Replay Video (100% browser-native MediaRecorder!)
+// WebM Export
 function exportReplayVideo() {
-  if (!canvas.captureStream || !window.MediaRecorder) {
-    return toast('Video recording not supported in this browser');
-  }
+  if (!canvas.captureStream || !window.MediaRecorder) return toast('Video recording not supported in this browser');
   const stream = canvas.captureStream(30);
   const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
   const chunks = [];
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
-    const blob = new Blob(chunks, { type: 'video/webm' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
     a.download = `zeltra-replay-${state.doc.boardId}.webm`;
     a.click();
     toast('Replay video saved (.webm)!');
   };
   toast('Recording live replay…');
   recorder.start();
-  state.replayStep = 0;
-  startReplay();
+  state.replayStep = 0; startReplay();
   const estMs = Math.min(14000, Math.max(2500, state.doc.history.length * (state.speed === 3 ? 340 : 880)));
   setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, estMs);
 }
 
 // Tool Switching
 function setTool(tool) {
+  if (tool === 'image') {
+    imageInput?.click();
+    return;
+  }
   state.tool = tool;
   state.edgeFromId = null;
   viewport.dataset.tool = state.spacePressed ? 'hand' : tool;
   document.querySelectorAll('#main-toolbar .tool-btn').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
   });
+  requestRender();
 }
-document.querySelectorAll('#main-toolbar .tool-btn').forEach((b) => {
-  b.addEventListener('click', () => setTool(b.dataset.tool));
-});
+document.querySelectorAll('#main-toolbar .tool-btn').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
 
-// Canvas Pointer Interactions
+// Smart Hit Testing (foreground nodes first, frames via header/border, then edges)
 function findNodeAt(pt) {
+  const tol = 6 / state.camera.zoom;
   for (let i = state.doc.nodes.length - 1; i >= 0; i--) {
-    if (hitTestNode(state.doc.nodes[i], pt.x, pt.y)) return state.doc.nodes[i];
+    const n = state.doc.nodes[i];
+    if (n.kind !== 'frame' && hitTestNode(n, pt.x, pt.y, tol)) return n;
+  }
+  for (let i = state.doc.nodes.length - 1; i >= 0; i--) {
+    const n = state.doc.nodes[i];
+    if (n.kind === 'frame' && hitTestNode(n, pt.x, pt.y, tol, true)) return n;
   }
   return null;
 }
 
+function findEdgeAt(pt) {
+  const map = new Map(state.doc.nodes.map((n) => [n.id, n]));
+  const tol = 8 / state.camera.zoom;
+  for (let i = state.doc.edges.length - 1; i >= 0; i--) {
+    if (hitTestEdge(state.doc.edges[i], map, pt.x, pt.y, tol)) return state.doc.edges[i];
+  }
+  return null;
+}
+
+function getResizeHandleHit(pt) {
+  if (state.selectedIds.size !== 1) return null;
+  const node = getSelectedNodes()[0];
+  if (!node || node.locked || node.kind === 'freehand') return null;
+  const pad = 6 / state.camera.zoom;
+  const box = { x: node.x - pad, y: node.y - pad, w: node.w + pad * 2, h: node.h + pad * 2 };
+  const tol = 9 / state.camera.zoom;
+  for (const h of getResizeHandles(box)) {
+    if (Math.hypot(pt.x - h.x, pt.y - h.y) <= tol) return { node, handle: h };
+  }
+  return null;
+}
+
+// Canvas Pointer Events
 canvas.addEventListener('pointerdown', (e) => {
-  if(state.replayStep!==null||choreographyActive){toast('Return to Live before editing the board');return;}
-  if (state.editingNodeId) commitInlineEdit();
-  canvas.setPointerCapture(e.pointerId);
+  if (e.button === 2) return; // handled by contextmenu
+  if (state.editingTarget) commitInlineEdit();
   const pt = screenToWorld(e.clientX, e.clientY);
+  state.lastPointerWorld = pt;
 
   if (e.button === 1 || state.spacePressed || state.tool === 'hand') {
+    canvas.setPointerCapture(e.pointerId);
     state.interaction = { mode: 'pan', sx: e.clientX, sy: e.clientY, cx: state.camera.x, cy: state.camera.y };
     viewport.classList.add('panning');
     return;
   }
+
+  if (!canEdit()) return;
+  canvas.setPointerCapture(e.pointerId);
 
   if (state.tool === 'circle-edit') {
     state.interaction = { mode: 'circle-edit', pts: [pt] };
     return;
   }
 
+  if (state.tool === 'pen') {
+    state.interaction = { mode: 'pen', pts: [pt] };
+    return;
+  }
+
   if (state.tool === 'eraser') {
     const hit = findNodeAt(pt);
-    if (hit) {
+    if (hit && !hit.locked) {
+      pushUndo();
       state.doc.nodes = state.doc.nodes.filter((n) => n.id !== hit.id);
       state.doc.edges = state.doc.edges.filter((ed) => ed.from !== hit.id && ed.to !== hit.id);
+      state.selectedIds.delete(hit.id);
       save(); updateUI(); requestRender();
+    } else {
+      const eh = findEdgeAt(pt);
+      if (eh) {
+        pushUndo();
+        state.doc.edges = state.doc.edges.filter((ed) => ed.id !== eh.id);
+        save(); updateUI(); requestRender();
+      }
     }
     return;
   }
 
-  if (state.tool === 'edge') {
+  if (state.tool === 'edge' || state.tool === 'line') {
     const hit = findNodeAt(pt);
     if (!hit) return;
     if (!state.edgeFromId) {
       state.edgeFromId = hit.id;
       toast(`Click target node to connect from "${hit.label || hit.id}"`);
     } else if (state.edgeFromId !== hit.id) {
-      const edge = createEdge({ from: state.edgeFromId, to: hit.id, routing: 'curved' });
+      pushUndo();
+      const isLine = state.tool === 'line';
+      const edge = createEdge({
+        from: state.edgeFromId,
+        to: hit.id,
+        routing: isLine ? 'straight' : 'curved',
+        arrowEnd: isLine ? false : true,
+        style: { stroke: state.defaultStyle.stroke, strokeWidth: state.defaultStyle.strokeWidth, strokeStyle: state.defaultStyle.strokeStyle },
+      });
       state.doc.edges.push(edge);
+      state.selectedEdgeId = edge.id;
+      state.selectedIds.clear();
       state.edgeFromId = null;
-      save(); updateUI(); requestRender();
-      setTool('select');
-    }
-    return;
-  }
-
-  if (state.tool === 'select') {
-    const hit = findNodeAt(pt);
-    if (hit) {
-      state.selectedId = hit.id;
-      state.interaction = { mode: 'drag', id: hit.id, sx: pt.x, sy: pt.y, ox: hit.x, oy: hit.y, moved: false };
-      showReviewCardForNode(hit);
-    } else {
-      state.selectedId = null;
-      hideReviewCard();
+      save(); updateUI(); setTool('select');
     }
     requestRender();
     return;
   }
 
-  // Create new node
+  if (state.tool === 'select') {
+    const hh = getResizeHandleHit(pt);
+    if (hh) {
+      const n = hh.node;
+      state.interaction = { mode: 'resize', id: n.id, handle: hh.handle.id, sx: pt.x, sy: pt.y, orig: { x: n.x, y: n.y, w: n.w, h: n.h }, undoSaved: false };
+      return;
+    }
+
+    const hit = findNodeAt(pt);
+    if (hit) {
+      const nextSet = e.shiftKey
+        ? (() => {
+            const s = new Set(state.selectedIds);
+            if (s.has(hit.id)) s.delete(hit.id);
+            else s.add(hit.id);
+            return expandSelectionWithGroups(s);
+          })()
+        : state.selectedIds.has(hit.id)
+          ? state.selectedIds
+          : expandSelectionWithGroups([hit.id]);
+
+      state.selectedIds = nextSet;
+      state.selectedEdgeId = null;
+
+      const movable = getSelectedNodes().filter((n) => !n.locked);
+      if (movable.length) {
+        state.interaction = {
+          mode: 'drag',
+          sx: pt.x,
+          sy: pt.y,
+          origins: movable.map((n) => ({ id: n.id, x: n.x, y: n.y })),
+          moved: false,
+          undoSaved: false,
+        };
+      }
+      showReviewCardForNode(state.selectedIds.size === 1 ? hit : null);
+      syncInspector();
+      requestRender();
+      return;
+    }
+
+    const edgeHit = findEdgeAt(pt);
+    if (edgeHit) {
+      state.selectedIds.clear();
+      state.selectedEdgeId = edgeHit.id;
+      hideReviewCard();
+      syncInspector();
+      requestRender();
+      return;
+    }
+
+    if (!e.shiftKey) state.selectedIds.clear();
+    state.selectedEdgeId = null;
+    hideReviewCard();
+    syncInspector();
+    state.interaction = { mode: 'marquee', sx: pt.x, sy: pt.y, cx: pt.x, cy: pt.y };
+    requestRender();
+    return;
+  }
+
+  // Create Shape / Sticky / Frame / Text
+  pushUndo();
+  const isText = state.tool === 'text';
   const node = createNode({
     kind: state.tool,
-    x: pt.x,
-    y: pt.y,
-    w: state.tool === 'text' ? 160 : state.tool === 'sticky' ? 180 : 170,
-    h: state.tool === 'text' ? 38 : state.tool === 'sticky' ? 120 : 84,
-    label: state.tool === 'text' ? 'New note' : state.tool === 'sticky' ? 'Sticky note' : state.tool.toUpperCase(),
+    x: snap(pt.x),
+    y: snap(pt.y),
+    w: isText ? 160 : state.tool === 'sticky' ? 185 : state.tool === 'frame' ? 320 : 170,
+    h: isText ? 40 : state.tool === 'sticky' ? 128 : state.tool === 'frame' ? 210 : 84,
+    label: isText ? '' : state.tool === 'sticky' ? 'Sticky note' : state.tool === 'frame' ? 'Frame' : state.tool.toUpperCase(),
+    style: {
+      stroke: state.defaultStyle.stroke,
+      fill: state.tool === 'sticky' ? '#fef08a' : state.tool === 'frame' ? 'rgba(99,102,241,0.06)' : isText ? 'transparent' : state.defaultStyle.fill,
+      fillStyle: state.defaultStyle.fillStyle,
+      strokeWidth: state.defaultStyle.strokeWidth,
+      strokeStyle: state.tool === 'frame' ? 'dashed' : state.defaultStyle.strokeStyle,
+      roughness: state.defaultStyle.roughness,
+      fontStyle: state.defaultStyle.fontStyle,
+      fontSize: isText ? Math.max(20, state.defaultStyle.fontSize) : state.defaultStyle.fontSize,
+      textAlign: isText ? 'left' : state.defaultStyle.textAlign,
+      opacity: state.defaultStyle.opacity,
+    },
   });
   state.doc.nodes.push(node);
-  state.selectedId = node.id;
-  state.interaction = { mode: 'create', id: node.id, sx: pt.x, sy: pt.y };
+  state.selectedIds = new Set([node.id]);
+  state.selectedEdgeId = null;
+
+  if (isText) {
+    save(); updateUI(); setTool('select');
+    setTimeout(() => openInlineEditor('node', node), 0);
+    return;
+  }
+  state.interaction = { mode: 'create', id: node.id, sx: snap(pt.x), sy: snap(pt.y), dragged: false };
   requestRender();
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  const inter = state.interaction;
-  if (!inter) return;
   const pt = screenToWorld(e.clientX, e.clientY);
+  state.lastPointerWorld = pt;
+  const inter = state.interaction;
+
+  if (!inter) {
+    if (state.tool === 'select' && !state.spacePressed) {
+      const hh = getResizeHandleHit(pt);
+      viewport.style.cursor = hh ? hh.handle.cursor : (findNodeAt(pt) || findEdgeAt(pt)) ? 'move' : 'default';
+    } else {
+      viewport.style.cursor = '';
+    }
+    if (state.edgeFromId) requestRender();
+    return;
+  }
 
   if (inter.mode === 'pan') {
     state.camera.x = inter.cx - (e.clientX - inter.sx) / state.camera.zoom;
@@ -612,24 +1436,62 @@ canvas.addEventListener('pointermove', (e) => {
     hideReviewCard();
     requestRender();
   } else if (inter.mode === 'drag') {
-    const n = state.doc.nodes.find((x) => x.id === inter.id);
-    if (n) {
-      n.x = inter.ox + (pt.x - inter.sx);
-      n.y = inter.oy + (pt.y - inter.sy);
+    const dx = pt.x - inter.sx;
+    const dy = pt.y - inter.sy;
+    if (Math.hypot(dx, dy) > 2) {
+      if (!inter.undoSaved) { pushUndo(); inter.undoSaved = true; }
       inter.moved = true;
-      showReviewCardForNode(n);
-      requestRender();
     }
+    for (const orig of inter.origins) {
+      const n = state.doc.nodes.find((x) => x.id === orig.id);
+      if (n) { n.x = snap(orig.x + dx); n.y = snap(orig.y + dy); }
+    }
+    if (state.selectedIds.size === 1) {
+      const n = getSelectedNodes()[0];
+      showReviewCardForNode(n);
+    }
+    requestRender();
+  } else if (inter.mode === 'resize') {
+    const n = state.doc.nodes.find((x) => x.id === inter.id);
+    if (!n) return;
+    if (!inter.undoSaved) { pushUndo(); inter.undoSaved = true; }
+    const dx = pt.x - inter.sx;
+    const dy = pt.y - inter.sy;
+    const o = inter.orig;
+    const h = inter.handle;
+    let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
+    if (h.includes('e')) nw = o.w + dx;
+    if (h.includes('s')) nh = o.h + dy;
+    if (h.includes('w')) { nx = o.x + dx; nw = o.w - dx; }
+    if (h.includes('n')) { ny = o.y + dy; nh = o.h - dy; }
+    if (e.shiftKey && o.w > 0 && o.h > 0) {
+      const ratio = o.w / o.h;
+      if (Math.abs(dx) >= Math.abs(dy)) nh = nw / ratio;
+      else nw = nh * ratio;
+    }
+    if (nw >= 32) { n.x = snap(nx); n.w = Math.max(32, nw); }
+    if (nh >= 28) { n.y = snap(ny); n.h = Math.max(28, nh); }
+    requestRender();
+  } else if (inter.mode === 'marquee') {
+    inter.cx = pt.x; inter.cy = pt.y;
+    const mx = Math.min(inter.sx, inter.cx), my = Math.min(inter.sy, inter.cy);
+    const mw = Math.abs(inter.cx - inter.sx), mh = Math.abs(inter.cy - inter.sy);
+    const hits = state.doc.nodes
+      .filter((n) => n.kind !== 'frame' && n.x + n.w >= mx && n.x <= mx + mw && n.y + n.h >= my && n.y <= my + mh)
+      .map((n) => n.id);
+    state.selectedIds = expandSelectionWithGroups(hits);
+    requestRender();
   } else if (inter.mode === 'create') {
     const n = state.doc.nodes.find((x) => x.id === inter.id);
-    if (n) {
-      n.x = Math.min(inter.sx, pt.x);
-      n.y = Math.min(inter.sy, pt.y);
-      n.w = Math.max(40, Math.abs(pt.x - inter.sx));
-      n.h = Math.max(36, Math.abs(pt.y - inter.sy));
+    if (n && Math.hypot(pt.x - inter.sx, pt.y - inter.sy) > 6) {
+      inter.dragged = true;
+      n.x = Math.min(inter.sx, snap(pt.x));
+      n.y = Math.min(inter.sy, snap(pt.y));
+      n.w = Math.max(40, Math.abs(snap(pt.x) - inter.sx));
+      n.h = Math.max(36, Math.abs(snap(pt.y) - inter.sy));
       requestRender();
     }
-  } else if (inter.mode === 'circle-edit') {
+  } else if (inter.mode === 'pen' || inter.mode === 'circle-edit') {
     inter.pts.push(pt);
     requestRender();
   }
@@ -640,6 +1502,21 @@ canvas.addEventListener('pointerup', () => {
   state.interaction = null;
   viewport.classList.remove('panning');
   if (!inter) return;
+
+  if (inter.mode === 'pen' && inter.pts.length > 1) {
+    pushUndo();
+    const b = computeFreehandBounds(inter.pts);
+    const node = createNode({
+      kind: 'freehand',
+      x: b.x, y: b.y, w: b.w, h: b.h,
+      points: b.points,
+      style: { stroke: state.defaultStyle.stroke, strokeWidth: state.defaultStyle.strokeWidth, fill: 'transparent', opacity: state.defaultStyle.opacity },
+    });
+    state.doc.nodes.push(node);
+    save(); updateUI(); requestRender();
+    flushSync();
+    return;
+  }
 
   if (inter.mode === 'circle-edit' && inter.pts.length > 5) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -660,42 +1537,98 @@ canvas.addEventListener('pointerup', () => {
   }
 
   if (inter.mode === 'drag' && inter.moved) save();
-  if (inter.mode === 'create') { save(); updateUI(); setTool('select'); }
+  if (inter.mode === 'resize' && inter.undoSaved) save();
+  if (inter.mode === 'create') {
+    save(); updateUI(); syncInspector(); setTool('select');
+  }
+  if (inter.mode === 'marquee') syncInspector();
   flushSync();
 });
-canvas.addEventListener('pointercancel',()=>{const inter=state.interaction;state.interaction=null;viewport.classList.remove('panning');if(inter?.mode==='create'||inter?.mode==='drag')save();requestRender();flushSync();});
 
-canvas.addEventListener('dblclick', (e) => {
-  const pt = screenToWorld(e.clientX, e.clientY);
-  const hit = findNodeAt(pt);
-  if (!hit) return;
-  state.editingNodeId = hit.id;
-  const sp = worldToScreen(hit.x, hit.y);
-  inlineEditor.hidden = false;
-  inlineEditor.value = hit.label || '';
-  inlineEditor.style.left = `${sp.x}px`;
-  inlineEditor.style.top = `${sp.y}px`;
-  inlineEditor.style.width = `${Math.max(150, hit.w * state.camera.zoom)}px`;
-  inlineEditor.style.height = `${Math.max(46, hit.h * state.camera.zoom)}px`;
-  inlineEditor.focus();
-  inlineEditor.select();
+canvas.addEventListener('pointercancel', () => {
+  const inter = state.interaction;
+  state.interaction = null;
+  viewport.classList.remove('panning');
+  if (inter?.mode === 'create' || inter?.mode === 'drag' || inter?.mode === 'resize') save();
+  requestRender(); flushSync();
 });
 
-function commitInlineEdit() {
-  if (!state.editingNodeId) return;
-  const n = state.doc.nodes.find((x) => x.id === state.editingNodeId);
-  if (n) n.label = inlineEditor.value;
-  state.editingNodeId = null;
-  inlineEditor.hidden = true;
-  save(); requestRender();
+// Inline Text / Label Editor (Nodes & Edges!)
+function openInlineEditor(kind, target) {
+  if (!target || (kind === 'node' && target.locked)) return;
+  state.editingTarget = { kind, id: target.id };
+  let sx, sy, w, h;
+  if (kind === 'node') {
+    const sp = worldToScreen(target.x, target.y);
+    sx = sp.x; sy = sp.y;
+    w = Math.max(150, target.w * state.camera.zoom);
+    h = Math.max(44, target.h * state.camera.zoom);
+  } else {
+    const a = state.doc.nodes.find((n) => n.id === target.from);
+    const b = state.doc.nodes.find((n) => n.id === target.to);
+    const mx = a && b ? (a.x + a.w / 2 + b.x + b.w / 2) / 2 : 0;
+    const my = a && b ? (a.y + a.h / 2 + b.y + b.h / 2) / 2 : 0;
+    const sp = worldToScreen(mx, my);
+    sx = sp.x - 80; sy = sp.y - 20; w = 160; h = 38;
+  }
+  inlineEditor.hidden = false;
+  inlineEditor.value = target.label || '';
+  inlineEditor.style.left = `${sx}px`;
+  inlineEditor.style.top = `${sy}px`;
+  inlineEditor.style.width = `${w}px`;
+  inlineEditor.style.height = `${h}px`;
+  inlineEditor.focus();
+  inlineEditor.select();
 }
+
+function commitInlineEdit() {
+  if (!state.editingTarget) return;
+  const { kind, id } = state.editingTarget;
+  state.editingTarget = null;
+  const val = inlineEditor.value;
+  inlineEditor.hidden = true;
+  if (kind === 'node') {
+    const n = state.doc.nodes.find((x) => x.id === id);
+    if (n) {
+      if (n.kind === 'text' && !val.trim()) {
+        state.doc.nodes = state.doc.nodes.filter((x) => x.id !== id);
+        state.selectedIds.delete(id);
+      } else {
+        n.label = val;
+      }
+    }
+  } else {
+    const ed = state.doc.edges.find((x) => x.id === id);
+    if (ed) ed.label = val.trim();
+  }
+  save(); requestRender(); flushSync();
+}
+
+canvas.addEventListener('dblclick', (e) => {
+  if (!canEdit()) return;
+  const pt = screenToWorld(e.clientX, e.clientY);
+  const hit = findNodeAt(pt);
+  if (hit && hit.kind !== 'freehand' && hit.kind !== 'image') {
+    pushUndo();
+    openInlineEditor('node', hit);
+    return;
+  }
+  const edgeHit = findEdgeAt(pt);
+  if (edgeHit) {
+    pushUndo();
+    openInlineEditor('edge', edgeHit);
+  }
+});
+
 inlineEditor.addEventListener('blur', commitInlineEdit);
 inlineEditor.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); inlineEditor.blur(); }
+  if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+    e.preventDefault(); inlineEditor.blur();
+  }
   e.stopPropagation();
 });
 
-// Circle-to-Edit submission -> proposes real visual diff!
+// Circle-to-Edit Submission
 document.getElementById('circle-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const instruction = document.getElementById('circle-input').value.trim();
@@ -703,8 +1636,8 @@ document.getElementById('circle-form').addEventListener('submit', (e) => {
   state.pendingLoop = null;
   document.getElementById('circle-dialog').close();
   if (!loop || !instruction) return;
-
-  const sp = {
+  pushUndo();
+  state.doc.spatialPrompts.push({
     id: `sel_${Date.now().toString(36)}`,
     bounds: loop.bounds,
     loopPoints: loop.loopPoints,
@@ -712,18 +1645,16 @@ document.getElementById('circle-form').addEventListener('submit', (e) => {
     instruction,
     status: 'pending',
     createdAt: Date.now(),
-  };
-  state.doc.spatialPrompts.push(sp);
-
+  });
   toast(sync.ready ? 'Circle-to-Edit prompt queued for connected agents' : 'Prompt saved locally; it will sync when connected');
   save(); updateUI(); fitBoard();
 });
 
-// Wheel zoom
+// Wheel Zoom
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const before = screenToWorld(e.clientX, e.clientY);
-  state.camera.zoom = Math.max(0.25, Math.min(3.5, state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
+  state.camera.zoom = Math.max(0.2, Math.min(4, state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
   const after = screenToWorld(e.clientX, e.clientY);
   state.camera.x += before.x - after.x;
   state.camera.y += before.y - after.y;
@@ -732,12 +1663,11 @@ canvas.addEventListener('wheel', (e) => {
   requestRender();
 }, { passive: false });
 
-// Zoom buttons
-document.getElementById('zoom-in').addEventListener('click', () => { state.camera.zoom = Math.min(3.5, state.camera.zoom * 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
-document.getElementById('zoom-out').addEventListener('click', () => { state.camera.zoom = Math.max(0.25, state.camera.zoom / 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
+document.getElementById('zoom-in').addEventListener('click', () => { state.camera.zoom = Math.min(4, state.camera.zoom * 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
+document.getElementById('zoom-out').addEventListener('click', () => { state.camera.zoom = Math.max(0.2, state.camera.zoom / 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
 document.getElementById('zoom-val').addEventListener('click', () => { state.camera.zoom = 1; document.getElementById('zoom-val').textContent = '100%'; requestRender(); });
-document.getElementById('zoom-fit').addEventListener('click', fitBoard);
-document.getElementById('brand-btn').addEventListener('click', fitBoard);
+document.getElementById('zoom-fit').addEventListener('click', () => fitBoard());
+document.getElementById('brand-btn').addEventListener('click', () => fitBoard());
 
 // Drawer Controls
 function setDrawer(open) {
@@ -757,19 +1687,15 @@ document.querySelectorAll('.drawer-tabs .tab-btn').forEach((t) => {
   });
 });
 
-// JSON Apply / Copy
+// JSON Console
 document.getElementById('btn-apply-json').addEventListener('click', () => {
   try {
-    const parsed = JSON.parse(document.getElementById('json-input').value);
-    const res = validateDocument(parsed);
+    const res = validateDocument(JSON.parse(document.getElementById('json-input').value));
     if (!res.ok) return toast(`Schema error: ${res.errors[0]}`);
-    state.doc = res.document;
-    state.replayStep = null;
-    save(); updateUI(); fitBoard();
-    toast('Loaded .zeltra.json!');
-  } catch (err) {
-    toast(`Invalid JSON: ${err.message}`);
-  }
+    pushUndo();
+    state.doc = res.document; state.replayStep = null;
+    save(); updateUI(); fitBoard(); toast('Loaded .zeltra.json!');
+  } catch (err) { toast(`Invalid JSON: ${err.message}`); }
 });
 document.getElementById('btn-copy-json').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(JSON.stringify(state.doc, null, 2)); toast('Copied .zeltra.json!'); } catch {}
@@ -780,207 +1706,298 @@ document.getElementById('theme-toggle').addEventListener('click', () => {
   const target = isDark() ? 'light' : 'dark';
   metaScheme.content = target;
   try { localStorage.setItem(THEME_KEY, target); } catch {}
-  requestRender();
-  toast(`Switched to ${target} mode`);
+  requestRender(); toast(`Switched to ${target} mode`);
 });
 
-// Menu actions
+// Main Menu + Import / Export
 const menu = document.getElementById('main-menu');
 const hideMenu = () => { try { menu.hidePopover(); } catch {} };
-document.getElementById('menu-load-demo').addEventListener('click', () => {
-  state.doc = buildShowcaseDocument(); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu();
-});
-document.getElementById('menu-new-blank').addEventListener('click', () => {
-  state.doc = createDocument({ title: 'Untitled Board' }); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu();
+
+async function importDiagramFile(f) {
+  try {
+    if (f.size > 8 * 1024 * 1024) throw Error('File exceeds 8 MiB limit');
+    const source = await f.text();
+    let doc, warnings = [];
+    if (/\.(mmd|mermaid)$/i.test(f.name)) doc = importMermaid(source);
+    else {
+      const parsed = JSON.parse(source);
+      if (parsed?.type === 'excalidraw') { const imported = importExcalidraw(parsed); doc = imported.document; warnings = imported.warnings; }
+      else { const res = validateDocument(parsed); if (!res.ok) throw Error(res.errors[0]); doc = res.document; }
+    }
+    if (warnings.length && !confirm('Some unsupported elements will be omitted:\n' + warnings.slice(0, 8).join('\n') + '\nContinue importing?')) return;
+    pushUndo();
+    state.doc = doc; state.replayStep = null; save(); updateUI(); fitBoard(); toast('Imported ' + f.name);
+  } catch (err) { toast('Import failed: ' + err.message); }
+}
+
+document.getElementById('menu-load-demo').addEventListener('click', () => { pushUndo(); state.doc = buildShowcaseDocument(); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
+document.getElementById('menu-new-blank').addEventListener('click', () => { pushUndo(); state.doc = createDocument({ title: 'Untitled Board' }); state.selectedIds.clear(); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
+document.getElementById('menu-insert-image')?.addEventListener('click', () => { hideMenu(); imageInput?.click(); });
+document.getElementById('menu-cmd-palette')?.addEventListener('click', () => { hideMenu(); openCommandPalette(); });
+document.getElementById('menu-help')?.addEventListener('click', () => { hideMenu(); helpDialog?.showModal(); });
+document.getElementById('menu-clear')?.addEventListener('click', () => {
+  hideMenu();
+  if (!canEdit()) return;
+  if (confirm('Clear all nodes and edges from the board? You can Undo with Ctrl+Z.')) {
+    pushUndo(); state.doc.nodes = []; state.doc.edges = []; state.selectedIds.clear(); state.selectedEdgeId = null;
+    save(); updateUI(); requestRender(); toast('Board cleared');
+  }
 });
 document.getElementById('menu-toggle-grid').addEventListener('click', () => { state.showGrid = !state.showGrid; requestRender(); hideMenu(); });
 document.getElementById('menu-replay-live').addEventListener('click', () => { hideMenu(); state.replayStep = 0; startReplay(); });
 document.getElementById('menu-import').addEventListener('click', () => { hideMenu(); document.getElementById('import-input').click(); });
 document.getElementById('import-input').addEventListener('change', async (e) => {
-  const f = e.target.files?.[0]; if (!f) return;
-  try {
-    if(f.size>8*1024*1024)throw Error('File exceeds 8 MiB limit');
-    const source=await f.text();
-    let doc,warnings=[];
-    if(/\.(mmd|mermaid)$/i.test(f.name))doc=importMermaid(source);
-    else{
-      const parsed=JSON.parse(source);
-      if(parsed?.type==='excalidraw'){const imported=importExcalidraw(parsed);doc=imported.document;warnings=imported.warnings;}
-      else {const res=validateDocument(parsed);if(!res.ok)throw Error(res.errors[0]);doc=res.document;}
-    }
-    if(warnings.length&&!confirm('Some unsupported elements will be omitted:\n'+warnings.slice(0,8).join('\n')+'\nContinue importing?'))return;
-    state.doc=doc;state.replayStep=null;save();updateUI();fitBoard();toast('Imported '+f.name);
-  }catch(err){toast('Import failed: '+err.message);}
-  finally{e.target.value='';}
+  const f = e.target.files?.[0];
+  if (f) await importDiagramFile(f);
+  e.target.value = '';
 });
 
-// Export Dialog
 function download(content, name, mime) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: mime }));
   a.download = name; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+const exportBg = () => document.getElementById('export-bg-check')?.checked ?? true;
 document.getElementById('exp-json').addEventListener('click', () => { download(JSON.stringify(state.doc, null, 2), `${state.doc.boardId}.zeltra.json`, 'application/json'); toast('Exported .zeltra.json'); });
-document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
-document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
-document.getElementById('exp-mermaid').addEventListener('click',()=>{download(exportMermaid(state.doc),state.doc.boardId+'.mmd','text/plain');toast('Exported Mermaid flowchart');});
-document.getElementById('exp-excalidraw').addEventListener('click',()=>{download(JSON.stringify(exportExcalidraw(state.doc),null,2),state.doc.boardId+'.excalidraw','application/json');toast('Exported Excalidraw scene');});
+document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark(), withBackground: exportBg() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
+document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark(), withBackground: exportBg() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
+document.getElementById('exp-mermaid').addEventListener('click', () => { download(exportMermaid(state.doc), state.doc.boardId + '.mmd', 'text/plain'); toast('Exported Mermaid flowchart'); });
+document.getElementById('exp-excalidraw').addEventListener('click', () => { download(JSON.stringify(exportExcalidraw(state.doc), null, 2), state.doc.boardId + '.excalidraw', 'application/json'); toast('Exported Excalidraw scene'); });
 document.getElementById('exp-webm').addEventListener('click', () => { document.getElementById('export-dialog').close(); exportReplayVideo(); });
 document.getElementById('btn-record-webm').addEventListener('click', exportReplayVideo);
 
-// Keyboard Shortcuts
-addEventListener('keydown', (e) => {
-  if (document.activeElement?.matches('input, textarea') || state.editingNodeId) return;
-  if (e.code === 'Space' && !state.spacePressed) { state.spacePressed = true; viewport.dataset.tool = 'hand'; return; }
-  const map = { v: 'select', h: 'hand', r: 'rectangle', d: 'diamond', o: 'ellipse', b: 'cylinder', n: 'sticky', a: 'edge', t: 'text', c: 'circle-edit', e: 'eraser' };
-  const k = e.key.toLowerCase();
-  if (!e.ctrlKey && !e.metaKey && map[k]) setTool(map[k]);
-  if ((k === 'delete' || k === 'backspace') && state.replayStep===null && !choreographyActive) {
-    if (state.selectedId) {
-      state.doc.nodes = state.doc.nodes.filter((n) => n.id !== state.selectedId);
-      state.doc.edges = state.doc.edges.filter((ed) => ed.from !== state.selectedId && ed.to !== state.selectedId);
-      state.selectedId = null; hideReviewCard(); save(); updateUI(); requestRender();
+// Command Palette (Ctrl+K / Ctrl+/)
+const COMMANDS = [
+  { label: 'Toggle Properties Inspector', run: () => setInspectorOpen(inspector.classList.contains('hidden')) },
+  { label: 'Insert Image…', run: () => imageInput?.click() },
+  { label: 'Cut Selection (Ctrl+X)', run: cutSelected },
+  { label: 'Copy Selection (Ctrl+C)', run: copySelected },
+  { label: 'Paste (Ctrl+V)', run: () => pasteClipboard(state.lastPointerWorld) },
+  { label: 'Copy Board Image (PNG)', run: copyPNGToClipboard },
+  { label: 'Duplicate Selection (Ctrl+D)', run: duplicateSelected },
+  { label: 'Select All (Ctrl+A)', run: selectAll },
+  { label: 'Group Selection (Ctrl+G)', run: groupSelected },
+  { label: 'Ungroup Selection (Ctrl+Shift+G)', run: ungroupSelected },
+  { label: 'Lock / Unlock Selection (Ctrl+Shift+L)', run: toggleLockSelected },
+  { label: 'Align Left', run: () => alignSelected('left') },
+  { label: 'Align Center', run: () => alignSelected('center') },
+  { label: 'Align Right', run: () => alignSelected('right') },
+  { label: 'Undo (Ctrl+Z)', run: performUndo },
+  { label: 'Redo (Ctrl+Y)', run: performRedo },
+  { label: 'Zoom to Fit (Shift+1)', run: () => fitBoard() },
+  { label: 'Toggle Dark / Light Theme', run: () => document.getElementById('theme-toggle').click() },
+  { label: 'Toggle Snap to Grid', run: () => snapBtn?.click() },
+  { label: 'Choreography: Microservices Build', run: () => runChoreography('microservices') },
+  { label: 'Choreography: AI Pipeline', run: () => runChoreography('ai-pipeline') },
+  { label: 'Choreography: PR #42 Sprint', run: () => runChoreography('pr-sprint') },
+  { label: 'Export Dialog…', run: () => document.getElementById('export-dialog').showModal() },
+  { label: 'Keyboard Shortcuts (?)', run: () => helpDialog?.showModal() },
+];
+
+function renderCommandList(query = '') {
+  if (!cmdList) return;
+  const q = query.trim().toLowerCase();
+  const hits = COMMANDS.filter((c) => c.label.toLowerCase().includes(q));
+  cmdList.innerHTML = '';
+  if (!hits.length) {
+    cmdList.innerHTML = '<div class="cmd-empty">No matching commands</div>';
+    return;
+  }
+  hits.forEach((cmd) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cmd-item';
+    b.textContent = cmd.label;
+    b.addEventListener('click', () => { cmdDialog.close(); cmd.run(); });
+    cmdList.appendChild(b);
+  });
+}
+
+function openCommandPalette() {
+  if (!cmdDialog) return;
+  cmdInput.value = '';
+  renderCommandList('');
+  cmdDialog.showModal();
+  setTimeout(() => cmdInput.focus(), 0);
+}
+cmdInput?.addEventListener('input', () => renderCommandList(cmdInput.value));
+cmdInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    cmdDialog?.close();
+  } else if (e.key === 'Enter') {
+    const first = cmdList?.querySelector('.cmd-item, button');
+    if (first) {
+      e.preventDefault();
+      first.click();
     }
   }
+});
+
+// Comprehensive Keyboard Shortcuts
+addEventListener('keydown', (e) => {
+  if (document.activeElement?.matches('input, textarea') || state.editingTarget) return;
+  if (e.code === 'Space' && !state.spacePressed) { state.spacePressed = true; viewport.dataset.tool = 'hand'; return; }
+
+  const k = e.key.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey;
+
+  if (mod && (k === 'k' || e.key === '/')) { e.preventDefault(); openCommandPalette(); return; }
+  if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
+  if (mod && k === 'y') { e.preventDefault(); performRedo(); return; }
+  if (mod && k === 'a') { e.preventDefault(); selectAll(); return; }
+  if (mod && k === 'c') { e.preventDefault(); copySelected(); return; }
+  if (mod && k === 'x') { e.preventDefault(); cutSelected(); return; }
+  if (mod && k === 'd') { e.preventDefault(); duplicateSelected(); return; }
+  if (mod && k === 'g') { e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); return; }
+  if (mod && e.shiftKey && k === 'l') { e.preventDefault(); toggleLockSelected(); return; }
+  if (mod && e.key === ']') { e.preventDefault(); reorderLayer('front'); return; }
+  if (mod && e.key === '[') { e.preventDefault(); reorderLayer('back'); return; }
+  if (mod && e.key === '0') { e.preventDefault(); state.camera.zoom = 1; document.getElementById('zoom-val').textContent = '100%'; requestRender(); return; }
+
+  if (!mod && e.key === ']') { reorderLayer('up'); return; }
+  if (!mod && e.key === '[') { reorderLayer('down'); return; }
+  if (e.shiftKey && (e.key === '!' || e.code === 'Digit1')) { e.preventDefault(); fitBoard(); return; }
+  if (e.shiftKey && (e.key === '@' || e.code === 'Digit2')) { e.preventDefault(); fitBoard(getSelectedNodes()); return; }
+  if (e.key === '?') { helpDialog?.showModal(); return; }
+  if (k === 'escape') { state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard(); setTool('select'); syncInspector(); requestRender(); return; }
+  if (k === 'delete' || k === 'backspace') { deleteSelected(); return; }
+
+  const map = { v: 'select', h: 'hand', r: 'rectangle', d: 'diamond', o: 'ellipse', b: 'cylinder', n: 'sticky', f: 'frame', a: 'edge', l: 'line', p: 'pen', t: 'text', i: 'image', c: 'circle-edit', e: 'eraser' };
+  if (!mod && map[k]) setTool(map[k]);
 });
 addEventListener('keyup', (e) => { if (e.code === 'Space') { state.spacePressed = false; viewport.dataset.tool = state.tool; } });
 
-// The bridge is the authoritative board, with compare-and-swap writes.
+// Authoritative Bridge Sync (PR #1 + PR #2 strict compare-and-swap + conservative 3-way merge)
 function applyShared(msg) {
-  const check=validateDocument(msg.doc);
-  if(!check.ok)throw Error('Invalid shared board');
-  state.doc=check.document;state.replayStep=null;state.selectedId=null;hideReviewCard();
-  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.dirty=false;sync.pending=null;sync.conflict=null;
-  persistLocal();updateUI();requestRender();setSyncStatus('MCP Live',true);
+  const check = validateDocument(msg.doc);
+  if (!check.ok) throw Error('Invalid shared board');
+  state.doc = check.document; state.replayStep = null; state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard();
+  sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.dirty = false; sync.pending = null; sync.conflict = null;
+  persistLocal(); updateUI(); requestRender(); setSyncStatus('MCP Live', true);
 }
+
 function conflict(msg) {
-  // Merge only against a known common snapshot and never mid-gesture.
-  if(!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId===msg.storeId && msg.revision>=sync.revision){
-    const merged=mergeBoards(sync.baseDoc,state.doc,msg.doc);
-    if(merged.ok){
-      state.doc=merged.document;sync.storeId=msg.storeId;sync.revision=msg.revision;
-      sync.baseDoc=structuredClone(msg.doc);sync.pending=null;sync.dirty=true;sync.generation++;
-      persistLocal();updateUI();requestRender();setSyncStatus('Merged concurrent edits',true);
-      queueMicrotask(flushSync);return;
+  if (!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId === msg.storeId && msg.revision >= sync.revision) {
+    const merged = mergeBoards(sync.baseDoc, state.doc, msg.doc);
+    if (merged.ok) {
+      state.doc = merged.document; sync.storeId = msg.storeId; sync.revision = msg.revision;
+      sync.baseDoc = structuredClone(msg.doc); sync.pending = null; sync.dirty = true; sync.generation++;
+      persistLocal(); updateUI(); requestRender(); setSyncStatus('Merged concurrent edits', true);
+      queueMicrotask(flushSync); return;
     }
   }
-  sync.conflict=msg;sync.dirty=true;sync.pending=null;persistLocal();
-  setSyncStatus('Sync conflict',true);
+  sync.conflict = msg; sync.dirty = true; sync.pending = null; persistLocal();
+  setSyncStatus('Sync conflict', true);
   toast('Shared board changed. Your draft is preserved. Use Menu to download it or choose which board to keep.');
 }
+
 function receiveShared(msg) {
-  if(typeof msg.storeId!=='string'||!Number.isSafeInteger(msg.revision)||!validateDocument(msg.doc).ok)return;
-  if(sync.ready&&sync.storeId===msg.storeId&&msg.revision<sync.revision)return;
-  const initial=!sync.ready;
-  sync.ready=true;
-  if(sync.conflict){conflict(msg);return;}
-  const own=msg.clientId===sync.clientId&&sync.pending?.requestId===msg.requestId;
-  if(own){
-    const changed=sync.generation!==sync.pending.generation||busyEditing();
-    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.pending=null;
-    if(changed){sync.dirty=true;persistLocal();flushSync();}
+  if (typeof msg.storeId !== 'string' || !Number.isSafeInteger(msg.revision) || !validateDocument(msg.doc).ok) return;
+  if (sync.ready && sync.storeId === msg.storeId && msg.revision < sync.revision) return;
+  const initial = !sync.ready;
+  sync.ready = true;
+  if (sync.conflict) { conflict(msg); return; }
+  const own = msg.clientId === sync.clientId && sync.pending?.requestId === msg.requestId;
+  if (own) {
+    const changed = sync.generation !== sync.pending.generation || busyEditing();
+    sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.pending = null;
+    if (changed) { sync.dirty = true; persistLocal(); flushSync(); }
     else applyShared(msg);
     return;
   }
-  if(sync.dirty||sync.pending||busyEditing()){
-    if(initial && sync.storeId===msg.storeId && sync.revision===msg.revision && !sync.pending){
-      flushSync();return;
-    }
-    if(!busyEditing() && JSON.stringify(state.doc)===JSON.stringify(msg.doc)){applyShared(msg);return;}
-    conflict(msg);return;
+  if (sync.dirty || sync.pending || busyEditing()) {
+    if (initial && sync.storeId === msg.storeId && sync.revision === msg.revision && !sync.pending) { flushSync(); return; }
+    if (!busyEditing() && JSON.stringify(state.doc) === JSON.stringify(msg.doc)) { applyShared(msg); return; }
+    conflict(msg); return;
   }
-  if(initial&&sync.storeId&&sync.storeId!==msg.storeId){conflict(msg);return;}
+  if (initial && sync.storeId && sync.storeId !== msg.storeId) { conflict(msg); return; }
   applyShared(msg);
-  if(initial)fitBoard();
+  if (initial) fitBoard();
 }
-function reconnect(){
+
+function reconnect() {
   clearTimeout(retryTimer);
-  retryTimer=setTimeout(connectMCP,Math.min(8000,500*2**Math.min(sync.retry++,4)));
+  retryTimer = setTimeout(connectMCP, Math.min(8000, 500 * 2 ** Math.min(sync.retry++, 4)));
 }
-async function connectMCP(){
-  if(!['127.0.0.1','localhost'].includes(location.hostname)||!['http:','https:'].includes(location.protocol))return;
+
+async function connectMCP() {
+  if (!['127.0.0.1', 'localhost'].includes(location.hostname) || !['http:', 'https:'].includes(location.protocol)) return;
   try {
-    const response=await fetch('/api/session',{cache:'no-store'});
-    if(!response.ok)throw Error('Bridge unavailable');
-    const session=await response.json();
-    if(session.service!=='zeltra-bridge-v2'||typeof session.token!=='string')throw Error('Invalid bridge');
-    const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws?token='+encodeURIComponent(session.token));
-    state.ws=ws;
-    ws.onopen=()=>{sync.retry=0;setSyncStatus('Connecting…');};
-    ws.onmessage=event=>{
+    const response = await fetch('/api/session', { cache: 'no-store' });
+    if (!response.ok) throw Error('Bridge unavailable');
+    const session = await response.json();
+    if (session.service !== 'zeltra-bridge-v2' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
+    state.ws = ws;
+    ws.onopen = () => { sync.retry = 0; setSyncStatus('Connecting…'); };
+    ws.onmessage = (event) => {
       try {
-        const msg=JSON.parse(event.data);
-        if(msg.type==='doc_update')receiveShared(msg);
-        else if(msg.type==='conflict'){
-          // A newer broadcast may already have superseded this request.
-          if(msg.requestId && sync.pending?.requestId!==msg.requestId)return;
-          if(sync.storeId===msg.storeId && msg.revision<sync.revision)return;
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'doc_update') receiveShared(msg);
+        else if (msg.type === 'conflict') {
+          if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
+          if (sync.storeId === msg.storeId && msg.revision < sync.revision) return;
           conflict(msg);
-        }
-        else if(msg.type==='error'){
-          if(msg.requestId && sync.pending?.requestId!==msg.requestId)return;
-          sync.pending=null;sync.dirty=true;persistLocal();setSyncStatus('Sync error',true);toast(msg.error||'Shared board rejected this draft');
-        }else if(msg.type==='cursor_move'){
-          const ag=state.doc.agents.find(a=>a.id===msg.agentId);
-          if(ag&&Number.isFinite(msg.x)&&Number.isFinite(msg.y)){
-            ag.cursor={x:msg.x,y:msg.y,active:true};
-            const tr=state.trails.get(ag.id)||[];
-            tr.push({x:msg.x,y:msg.y});if(tr.length>18)tr.shift();
-            state.trails.set(ag.id,tr);requestRender();
+        } else if (msg.type === 'error') {
+          if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
+          sync.pending = null; sync.dirty = true; persistLocal(); setSyncStatus('Sync error', true); toast(msg.error || 'Shared board rejected this draft');
+        } else if (msg.type === 'cursor_move') {
+          const ag = state.doc.agents.find((a) => a.id === msg.agentId);
+          if (ag && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+            ag.cursor = { x: msg.x, y: msg.y, active: true };
+            const tr = state.trails.get(ag.id) || [];
+            tr.push({ x: msg.x, y: msg.y }); if (tr.length > 18) tr.shift();
+            state.trails.set(ag.id, tr); requestRender();
           }
         }
-      } catch(err){toast('Bridge update rejected: '+err.message);}
+      } catch (err) { toast('Bridge update rejected: ' + err.message); }
     };
-    ws.onclose=()=>{
-      if(state.ws!==ws)return;
-      state.ws=null;sync.ready=false;sync.pending=null;persistLocal();setSyncStatus(sync.conflict?'Sync conflict':sync.dirty?'Offline draft':'Local Mode');reconnect();
+    ws.onclose = () => {
+      if (state.ws !== ws) return;
+      state.ws = null; sync.ready = false; sync.pending = null; persistLocal();
+      setSyncStatus(sync.conflict ? 'Sync conflict' : sync.dirty ? 'Offline draft' : 'Local Mode');
+      reconnect();
     };
-    ws.onerror=()=>ws.close();
-  }catch{sync.ready=false;setSyncStatus(sync.dirty?'Offline draft':'Local Mode');reconnect();}
+    ws.onerror = () => ws.close();
+  } catch { sync.ready = false; setSyncStatus(sync.dirty ? 'Offline draft' : 'Local Mode'); reconnect(); }
 }
-document.getElementById('menu-draft').addEventListener('click',()=>{
-  download(JSON.stringify(state.doc,null,2),'zeltra-recovery.zeltra.json','application/json');hideMenu();
+
+document.getElementById('menu-draft').addEventListener('click', () => {
+  download(JSON.stringify(state.doc, null, 2), 'zeltra-recovery.zeltra.json', 'application/json'); hideMenu();
 });
-document.getElementById('menu-use-shared').addEventListener('click',()=>{
-  if(sync.conflict&&!busyEditing()&&confirm('Discard the local draft and use the shared board? Download the draft first if needed.')){
-    applyShared(sync.conflict);fitBoard();
-  }hideMenu();
+document.getElementById('menu-use-shared').addEventListener('click', () => {
+  if (sync.conflict && !busyEditing() && confirm('Discard the local draft and use the shared board? Download the draft first if needed.')) {
+    applyShared(sync.conflict); fitBoard();
+  }
+  hideMenu();
 });
-document.getElementById('menu-publish-draft').addEventListener('click',()=>{
-  if(sync.conflict&&sync.ready&&!busyEditing()&&confirm('Replace the shared board with this local draft? Other clients will see the replacement.')){
-    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.baseDoc=structuredClone(sync.conflict.doc);sync.conflict=null;save();
-  }hideMenu();
+document.getElementById('menu-publish-draft').addEventListener('click', () => {
+  if (sync.conflict && sync.ready && !busyEditing() && confirm('Replace the shared board with this local draft? Other clients will see the replacement.')) {
+    sync.storeId = sync.conflict.storeId; sync.revision = sync.conflict.revision; sync.baseDoc = structuredClone(sync.conflict.doc); sync.conflict = null; save();
+  }
+  hideMenu();
 });
 
-// Parallel Live Multi-Agent Choreography runner (3 cursors gliding simultaneously!)
+// Live Multi-Agent Choreography
 let choreoRAF = null;
 function runChoreography(name = 'microservices') {
   const entry = CHOREOGRAPHIES[name];
   if (!entry) return;
-  stopReplay();
-  cancelAnimationFrame(choreoRAF);
-  choreographyActive=false;
-  hideReviewCard();
-  hideMenu();
+  stopReplay(); cancelAnimationFrame(choreoRAF); choreographyActive = false; hideReviewCard(); hideMenu();
 
   if (name === 'pr-sprint') {
-    state.doc = buildShowcaseDocument();
-    state.replayStep = 0;
-    fitBoard();
-    updateUI();
-    startReplay();
-    toast('Playing PR #42 Diff Sprint!');
-    return;
+    state.doc = buildShowcaseDocument(); state.replayStep = 0; fitBoard(); updateUI(); startReplay();
+    toast('Playing PR #42 Diff Sprint!'); return;
   }
 
   const choreo = entry.fn();
-  choreographyActive=true;
+  choreographyActive = true;
   state.doc = structuredClone(choreo.baseDoc);
-  state.trails.clear();
-  state.replayStep = null;
+  state.trails.clear(); state.replayStep = null;
 
-  // Pre-compute board bounds so camera frames the entire upcoming architecture smoothly!
   const previewDoc = structuredClone(choreo.baseDoc);
   for (const ev of choreo.events) {
     if (ev.action === 'add_node') previewDoc.nodes.push(ev.target);
@@ -993,7 +2010,6 @@ function runChoreography(name = 'microservices') {
   document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
 
   const speedFactor = state.speed === 0 ? 100 : state.speed === 3 ? 2.4 : 1;
-  const started = new Set();
   const completed = new Set();
   const t0 = performance.now();
   const endT = Math.max(...choreo.events.map((ev) => ev.t + 680));
@@ -1001,65 +2017,44 @@ function runChoreography(name = 'microservices') {
 
   function tick(now) {
     const elapsed = (now - t0) * speedFactor;
-
     choreo.events.forEach((ev, idx) => {
       if (elapsed < ev.t) return;
       const ag = state.doc.agents.find((a) => a.id === ev.agentId);
       const localP = Math.min(1, (elapsed - ev.t) / 620);
-
       if (ag && ev.cursorPath?.length && localP < 1) {
         const pt = interpolateCursor(ev.cursorPath, localP);
         if (pt) {
           ag.cursor = { x: pt.x, y: pt.y, active: true };
           const arr = state.trails.get(ag.id) || [];
-          arr.push({ x: pt.x, y: pt.y });
-          if (arr.length > 20) arr.shift();
+          arr.push({ x: pt.x, y: pt.y }); if (arr.length > 20) arr.shift();
           state.trails.set(ag.id, arr);
         }
       }
-
       if (!completed.has(idx) && localP >= 1) {
         completed.add(idx);
-        started.add(idx);
-        if (ev.action === 'add_node') {
-          state.doc.nodes.push(structuredClone(ev.target));
-        } else if (ev.action === 'add_edge') {
-          state.doc.edges.push(structuredClone(ev.target));
-        }
+        if (ev.action === 'add_node') state.doc.nodes.push(structuredClone(ev.target));
+        else if (ev.action === 'add_edge') state.doc.edges.push(structuredClone(ev.target));
         state.doc.history.push({
-          step: state.doc.history.length + 1,
-          ts: Date.now(),
-          agentId: ev.agentId,
+          step: state.doc.history.length + 1, ts: Date.now(), agentId: ev.agentId,
           action: ev.action === 'add_edge' ? 'create_edge' : 'create_node',
-          targetId: ev.target.id,
-          cursorPath: ev.cursorPath,
-          reason: ev.reason,
+          targetId: ev.target.id, cursorPath: ev.cursorPath, reason: ev.reason,
           patch: { kind: ev.action === 'add_edge' ? 'edge' : 'node', before: null, after: structuredClone(ev.target) },
         });
         updateUI();
       }
     });
-
     requestRender();
-    if (elapsed < endT + 150) {
-      choreoRAF = requestAnimationFrame(tick);
-    } else {
-      choreographyActive=false;
-      save();
-      updateUI();
-      toast(`${choreo.name} complete!`);
-    }
+    if (elapsed < endT + 150) choreoRAF = requestAnimationFrame(tick);
+    else { choreographyActive = false; save(); updateUI(); toast(`${choreo.name} complete!`); }
   }
   choreoRAF = requestAnimationFrame(tick);
 }
 
-document.querySelectorAll('[data-choreo]').forEach((btn) => {
-  btn.addEventListener('click', () => runChoreography(btn.dataset.choreo));
-});
+document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener('click', () => runChoreography(btn.dataset.choreo)));
 
-// Public Browser Agent API (`window.ZeltraAI`)
+// Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.2-preview',
+  version: '0.2.0',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, node, opts); save(); updateUI(); requestRender(); return n.id; },
@@ -1082,13 +2077,18 @@ window.ZeltraAI = {
 function init() {
   resize();
   try {
-    const saved=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');
-    const legacy=saved?null:JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
-    const res=validateDocument(saved?.doc||legacy);
-    if(res.ok){
-      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.baseDoc=validateDocument(saved?.baseDoc).ok?saved.baseDoc:null;sync.dirty=saved?saved.dirty===true:true;
+    const saved = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+    const legacy = saved ? null : JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    const res = validateDocument(saved?.doc || legacy);
+    if (res.ok) {
+      state.doc = res.document;
+      sync.storeId = saved?.storeId ?? null;
+      sync.revision = saved?.revision ?? null;
+      sync.baseDoc = validateDocument(saved?.baseDoc).ok ? saved.baseDoc : null;
+      sync.dirty = saved ? saved.dirty === true : true;
     }
   } catch {}
+  updateUndoUI();
   updateUI();
   fitBoard();
   connectMCP();

@@ -48,3 +48,22 @@ test('rejects malformed agent, history, and unsafe style', () => {
   doc.history=[{step:1,action:'bad'}];
   assert.equal(validateDocument(doc).ok,false);
 });
+
+test('accepts safe image, locked, groupId, and edge arrow flags; rejects svg/js image src', () => {
+  const validPng = 'data:image/png;base64,iVBORw0KGgo=';
+  const ok = validateDocument({
+    nodes: [
+      createNode({ id: 'img1', kind: 'image', x: 10, y: 20, w: 120, h: 80, src: validPng, locked: true, groupId: 'grp_1' }),
+      createNode({ id: 'n2', kind: 'rectangle', x: 200, y: 20, style: { textAlign: 'left' } }),
+    ],
+    edges: [createEdge({ id: 'e1', from: 'img1', to: 'n2', arrowStart: true, arrowEnd: false })],
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.document.nodes[0].kind, 'image');
+  assert.equal(ok.document.nodes[0].locked, true);
+  assert.equal(ok.document.nodes[0].groupId, 'grp_1');
+  assert.equal(ok.document.edges[0].arrowEnd, false);
+
+  assert.equal(validateDocument({ nodes: [{ id: 'bad1', kind: 'image', x: 0, y: 0, src: 'data:image/svg+xml;base64,PHN2Zz4=' }], edges: [] }).ok, false);
+  assert.equal(validateDocument({ nodes: [{ id: 'bad2', kind: 'image', x: 0, y: 0, src: 'javascript:alert(1)' }], edges: [] }).ok, false);
+});

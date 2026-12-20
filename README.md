@@ -63,6 +63,9 @@ Loop around any component with the red **Circle-to-Edit (`C`)** lasso, attach an
   <img src="docs/images/demo-circle-replay.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
 </p>
 
+### 4. Full Offline Whiteboard Editor (`v0.2.0`)
+Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order, Group/Ungroup, Lock/Unlock, Delete), **image paste & drag-drop**, **15 drawing tools** (`Select`, `Pan`, `Rectangle`, `Diamond`, `Ellipse`, `Cylinder`, `Sticky`, `Frame`, `Arrow`, `Line`, `Freehand Pen`, `Text`, `Image`, `Circle-to-Edit`, `Eraser`), floating **Properties Inspector**, **8-handle resize**, **Undo/Redo**, **Snap-to-Grid**, **Command Palette (`Ctrl+K`)**, and **Keyboard Shortcuts (`?`)** — all offline with zero external CDNs.
+
 ---
 
 ## Quick Start (Zero Clone)

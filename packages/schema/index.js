@@ -12,6 +12,7 @@ export const NODE_KINDS = Object.freeze([
   'text',
   'frame',
   'freehand',
+  'image',
 ]);
 
 export const EDGE_ROUTINGS = Object.freeze(['straight', 'curved', 'elbow']);
@@ -47,6 +48,7 @@ export function createNode(partial = {}) {
     text: { w: 180, h: 40, fill: 'transparent', stroke: '#0f172a' },
     frame: { w: 380, h: 240, fill: 'rgba(99,102,241,0.05)', stroke: '#6366f1' },
     freehand: { w: 10, h: 10, fill: 'transparent', stroke: '#ef4444' },
+    image: { w: 280, h: 190, fill: 'transparent', stroke: '#475569' },
   }[kind];
 
   return {
@@ -57,6 +59,9 @@ export function createNode(partial = {}) {
     w: Number.isFinite(partial.w) ? partial.w : defaults.w,
     h: Number.isFinite(partial.h) ? partial.h : defaults.h,
     label: partial.label ?? '',
+    src: typeof partial.src === 'string' ? partial.src : undefined,
+    locked: partial.locked === true ? true : undefined,
+    groupId: typeof partial.groupId === 'string' && partial.groupId.length > 0 ? partial.groupId : undefined,
     points: Array.isArray(partial.points) ? partial.points.map((p) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 })) : undefined,
     seed: Number.isFinite(partial.seed) ? partial.seed : Math.floor(Math.random() * 1_000_000),
     style: {
@@ -69,6 +74,7 @@ export function createNode(partial = {}) {
       opacity: Number.isFinite(partial.style?.opacity) ? partial.style.opacity : 100,
       fontSize: Number.isFinite(partial.style?.fontSize) ? partial.style.fontSize : kind === 'text' ? 28 : 18,
       fontStyle: partial.style?.fontStyle ?? 'hand',
+      textAlign: ['left', 'center', 'right'].includes(partial.style?.textAlign) ? partial.style.textAlign : undefined,
     },
     diff: createDiffMeta(partial.diff),
   };
@@ -81,6 +87,8 @@ export function createEdge(partial = {}) {
     to: String(partial.to || ''),
     label: partial.label ?? '',
     routing: EDGE_ROUTINGS.includes(partial.routing) ? partial.routing : 'curved',
+    arrowStart: partial.arrowStart === true ? true : undefined,
+    arrowEnd: partial.arrowEnd === false ? false : undefined,
     style: {
       stroke: partial.style?.stroke ?? '#475569',
       strokeWidth: Number.isFinite(partial.style?.strokeWidth) ? partial.style.strokeWidth : 2,
@@ -118,6 +126,10 @@ const coord = (v) => Number.isFinite(v) && Math.abs(v) <= 1e6;
 const point = (v) => object(v) && coord(v.x) && coord(v.y);
 const color = (v) => typeof v === 'string' && /^(?:#[0-9a-f]{3,8}|[a-z]{1,32}|rgba?\([\d., %]+\)|hsla?\([\d., %]+\))$/i.test(v);
 const textOK = (v) => typeof v === 'string' && v.length <= 100000;
+const imageSrcOK = (v) => typeof v === 'string' && v.length > 0 && v.length <= 5_500_000 && (
+  /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ||
+  /^(?:\/|\.{1,2}\/)?[A-Za-z0-9._\-/]+\.(?:png|jpe?g|gif|webp)$/i.test(v)
+);
 const actions = new Set(['create_node','update_node','delete_node','create_edge','update_edge','delete_edge','propose_add','propose_edit','propose_delete','resolve_accept','resolve_reject','spatial_prompt']);
 
 export function validateDocument(input) {
@@ -138,7 +150,7 @@ export function validateDocument(input) {
     for (const [k,min,max] of [['strokeWidth',0,100],['roughness',0,10],['opacity',0,100],['fontSize',1,500]]) {
       if (s[k] !== undefined && (!Number.isFinite(s[k]) || s[k] < min || s[k] > max)) bad(p+'.'+k,'outside allowed range');
     }
-    for (const [k,values] of [['strokeStyle',['solid','dashed','dotted']],['fillStyle',['solid','sketch','cross']],['fontStyle',['hand','sans','code']]]) {
+    for (const [k,values] of [['strokeStyle',['solid','dashed','dotted']],['fillStyle',['solid','sketch','cross']],['fontStyle',['hand','sans','code']],['textAlign',['left','center','right']]]) {
       if (s[k] !== undefined && !values.includes(s[k])) bad(p+'.'+k,'unsupported value');
     }
   };
@@ -150,7 +162,7 @@ export function validateDocument(input) {
     if (d.previous != null) {
       if (!object(d.previous)) bad(p+'.previous','expected object');
       else {
-        const allowed = ['kind','x','y','w','h','label','points','seed','style','from','to','routing'];
+        const allowed = ['kind','x','y','w','h','label','src','locked','groupId','points','seed','style','from','to','routing','arrowStart','arrowEnd'];
         if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
         checkItem(d.previous,p+'.previous',true);
       }
@@ -163,6 +175,11 @@ export function validateDocument(input) {
     for (const k of ['x','y']) if (n[k] !== undefined && !coord(n[k])) bad(p+'.'+k,'invalid coordinate');
     for (const k of ['w','h']) if (n[k] !== undefined && (!coord(n[k]) || n[k] <= 0 || n[k] > 50000)) bad(p+'.'+k,'invalid size');
     if (n.label !== undefined && !textOK(n.label)) bad(p+'.label','invalid text');
+    if (n.src !== undefined && !imageSrcOK(n.src)) bad(p+'.src','invalid or unsafe image src');
+    if (n.locked !== undefined && typeof n.locked !== 'boolean') bad(p+'.locked','expected boolean');
+    if (n.groupId !== undefined && !idOK(n.groupId)) bad(p+'.groupId','invalid groupId');
+    if (n.arrowStart !== undefined && typeof n.arrowStart !== 'boolean') bad(p+'.arrowStart','expected boolean');
+    if (n.arrowEnd !== undefined && typeof n.arrowEnd !== 'boolean') bad(p+'.arrowEnd','expected boolean');
     if (n.points !== undefined && (!Array.isArray(n.points) || n.points.length > 50000 || !n.points.every(point))) bad(p+'.points','invalid points');
     if (n.seed !== undefined && !Number.isFinite(n.seed)) bad(p+'.seed','invalid seed');
     if (n.routing !== undefined && !EDGE_ROUTINGS.includes(n.routing)) bad(p+'.routing','invalid routing');

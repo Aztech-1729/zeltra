@@ -20,7 +20,7 @@
   <p id="sr-status" role="status" class="sr-only"></p>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Top Left: Menu + Brand -->
+  <!-- Top Left: Menu + Brand + Inspector Toggle -->
   <div class="top-left">
     <button type="button" class="btn btn-icon" commandfor="main-menu" command="toggle-popover" aria-label="Menu" title="Menu">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -28,77 +28,103 @@
     <button type="button" id="brand-btn" class="brand-btn glass" title="Reset view to PR #42 showcase">
       <span class="logo-crop"><img src="assets/logo.png" alt="" /></span>
       <span class="brand-name">Zeltra</span>
-      <span class="version-pill">v0.1</span>
+      <span class="version-pill">v0.2</span>
+    </button>
+    <button type="button" id="inspector-toggle" class="btn btn-icon" aria-label="Properties" aria-pressed="false" aria-controls="inspector" title="Toggle Properties Panel">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
     </button>
   </div>
 
   <!-- Native Menu Popover -->
   <div id="main-menu" popover>
-    <button type="button" class="menu-item" id="menu-load-demo">Load PR #42 Showcase</button>
-    <button type="button" class="menu-item" id="menu-new-blank">New Blank Board</button>
-    <div class="menu-sep"></div>
-    <button type="button" class="menu-item" id="menu-draft">Download Local Recovery Draft</button>
-    <button type="button" class="menu-item" id="menu-use-shared" hidden>Use Shared Board (discard local draft)</button>
-    <button type="button" class="menu-item" id="menu-publish-draft" hidden>Replace Shared Board With Local Draft</button>
-    <button type="button" class="menu-item" id="menu-import">Import Zeltra / Mermaid / Excalidraw…</button>
-    <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal">Export Board…</button>
-    <div class="menu-sep"></div>
-    <button type="button" class="menu-item" id="menu-toggle-grid">Toggle Dot Grid</button>
-    <button type="button" class="menu-item" id="menu-replay-live">Replay Agents Live</button>
-    <div class="menu-sep"></div>
-    <button type="button" class="menu-item" data-choreo="microservices">Choreo: Microservices</button>
-    <button type="button" class="menu-item" data-choreo="ai-pipeline">Choreo: AI Pipeline</button>
-    <button type="button" class="menu-item" data-choreo="pr-sprint">Choreo: PR #42 Sprint</button>
+    <button type="button" class="menu-item" id="menu-load-demo"><span>Load PR #42 Showcase</span></button>
+    <button type="button" class="menu-item" id="menu-new-blank"><span>New Blank Board</span></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" id="menu-draft"><span>Download Local Recovery Draft</span></button>
+    <button type="button" class="menu-item" id="menu-use-shared" hidden><span>Use Shared Board (discard local draft)</span></button>
+    <button type="button" class="menu-item" id="menu-publish-draft" hidden><span>Replace Shared Board With Local Draft</span></button>
+    <button type="button" class="menu-item" id="menu-insert-image"><span>Insert Image…</span><kbd>I</kbd></button>
+    <button type="button" class="menu-item" id="menu-import"><span>Import Zeltra / Mermaid / Excalidraw…</span></button>
+    <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal"><span>Export Board…</span></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" id="menu-toggle-grid"><span>Toggle Dot Grid</span></button>
+    <button type="button" class="menu-item" id="menu-cmd-palette"><span>Command Palette…</span><kbd>Ctrl+K</kbd></button>
+    <button type="button" class="menu-item" id="menu-help"><span>Keyboard Shortcuts…</span><kbd>?</kbd></button>
+    <button type="button" class="menu-item" id="menu-replay-live"><span>Replay Agents Live</span></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" data-choreo="microservices"><span>Choreo: Microservices</span></button>
+    <button type="button" class="menu-item" data-choreo="ai-pipeline"><span>Choreo: AI Pipeline</span></button>
+    <button type="button" class="menu-item" data-choreo="pr-sprint"><span>Choreo: PR #42 Sprint</span></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item danger" id="menu-clear"><span>Clear Board</span></button>
   </div>
   <input type="file" id="import-input" accept=".json,.zeltra.json,.mmd,.mermaid,.excalidraw" hidden />
+  <input type="file" id="image-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
 
   <!-- Top Center: Drawing Toolbar -->
   <div class="top-center">
     <div id="main-toolbar" class="toolbar glass" role="toolbar" focusgroup="toolbar wrap" aria-label="Drawing tools" aria-controls="board">
       <button type="button" class="tool-btn" data-tool="select" aria-pressed="true" aria-label="Select" title="Select (V)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/></svg>
         <span class="tool-key">V</span>
       </button>
       <button type="button" class="tool-btn" data-tool="hand" aria-pressed="false" aria-label="Pan" title="Hand / Pan (H)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20.6A4 4 0 0 0 9.8 22H16a4 4 0 0 0 4-4v-7a2 2 0 0 0-2-2z"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20.6A4 4 0 0 0 9.8 22H16a4 4 0 0 0 4-4v-7a2 2 0 0 0-2-2z"/></svg>
         <span class="tool-key">H</span>
       </button>
       <span class="tool-sep" role="separator" aria-orientation="vertical"></span>
       <button type="button" class="tool-btn" data-tool="rectangle" aria-pressed="false" aria-label="Rectangle" title="Rectangle (R)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
         <span class="tool-key">R</span>
       </button>
       <button type="button" class="tool-btn" data-tool="diamond" aria-pressed="false" aria-label="Diamond" title="Diamond (D)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9 9-9z"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9 9-9z"/></svg>
         <span class="tool-key">D</span>
       </button>
       <button type="button" class="tool-btn" data-tool="ellipse" aria-pressed="false" aria-label="Ellipse" title="Ellipse (O)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7"/></svg>
         <span class="tool-key">O</span>
       </button>
       <button type="button" class="tool-btn" data-tool="cylinder" aria-pressed="false" aria-label="Database cylinder" title="Database (B)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/></svg>
         <span class="tool-key">B</span>
       </button>
       <button type="button" class="tool-btn" data-tool="sticky" aria-pressed="false" aria-label="Sticky note" title="Sticky Note (N)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v11l-5 5H4V4z"/><path d="M15 20v-5h5"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v11l-5 5H4V4z"/><path d="M15 20v-5h5"/></svg>
         <span class="tool-key">N</span>
       </button>
-      <button type="button" class="tool-btn" data-tool="edge" aria-pressed="false" aria-label="Connect edge" title="Connect Nodes (A)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19L19 5M11 5h8v8"/></svg>
+      <button type="button" class="tool-btn" data-tool="frame" aria-pressed="false" aria-label="Frame" title="Frame (F)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 3v18M17 3v18M3 7h18M3 17h18"/></svg>
+        <span class="tool-key">F</span>
+      </button>
+      <span class="tool-sep" role="separator" aria-orientation="vertical"></span>
+      <button type="button" class="tool-btn" data-tool="edge" aria-pressed="false" aria-label="Arrow" title="Arrow / Connect Nodes (A)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5M11 5h8v8"/></svg>
         <span class="tool-key">A</span>
       </button>
+      <button type="button" class="tool-btn" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19L19 5"/></svg>
+        <span class="tool-key">L</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="pen" aria-pressed="false" aria-label="Freehand pen" title="Freehand Pen (P)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span class="tool-key">P</span>
+      </button>
       <button type="button" class="tool-btn" data-tool="text" aria-pressed="false" aria-label="Text" title="Text (T)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
         <span class="tool-key">T</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="image" aria-pressed="false" aria-label="Insert image" title="Insert Image (I)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-4.5-4.5L7 20"/></svg>
+        <span class="tool-key">I</span>
       </button>
       <span class="tool-sep" role="separator" aria-orientation="vertical"></span>
       <button type="button" class="tool-btn lasso" data-tool="circle-edit" aria-pressed="false" aria-label="Circle-to-Edit AI lasso" title="Circle-to-Edit AI Prompt (C)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><path d="M12 8v4l2.5 2"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><path d="M12 8v4l2.5 2"/></svg>
         <span class="tool-key">C</span>
       </button>
       <button type="button" class="tool-btn" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 20H7L3 16a1.5 1.5 0 0 1 0-2.1l10-10a1.5 1.5 0 0 1 2.1 0l5.9 5.9a1.5 1.5 0 0 1 0 2.1L13 20"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 20H7L3 16a1.5 1.5 0 0 1 0-2.1l10-10a1.5 1.5 0 0 1 2.1 0l5.9 5.9a1.5 1.5 0 0 1 0 2.1L13 20"/></svg>
         <span class="tool-key">E</span>
       </button>
     </div>
@@ -118,6 +144,186 @@
       <span class="sr-only label-to-light">Switch to light theme</span>
     </button>
   </div>
+
+  <!-- Floating Left Properties Inspector -->
+  <aside id="inspector" class="inspector glass hidden" aria-label="Element properties">
+    <section class="insp-section">
+      <span class="insp-label">Stroke</span>
+      <div id="stroke-swatches" class="swatch-row">
+        <button type="button" class="swatch" data-color="#0f172a" aria-label="Stroke slate #0f172a" title="#0f172a"></button>
+        <button type="button" class="swatch" data-color="#4338ca" aria-label="Stroke indigo #4338ca" title="#4338ca"></button>
+        <button type="button" class="swatch" data-color="#0369a1" aria-label="Stroke sky #0369a1" title="#0369a1"></button>
+        <button type="button" class="swatch" data-color="#047857" aria-label="Stroke emerald #047857" title="#047857"></button>
+        <button type="button" class="swatch" data-color="#b45309" aria-label="Stroke amber #b45309" title="#b45309"></button>
+        <button type="button" class="swatch" data-color="#dc2626" aria-label="Stroke red #dc2626" title="#dc2626"></button>
+        <input type="color" id="stroke-custom" class="swatch-color" value="#0f172a" aria-label="Custom stroke color" title="Custom stroke color" />
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Background</span>
+      <div id="bg-swatches" class="swatch-row">
+        <button type="button" class="swatch" data-color="transparent" aria-label="Transparent background" title="Transparent"></button>
+        <button type="button" class="swatch" data-color="#f8fafc" aria-label="Background off-white #f8fafc" title="#f8fafc"></button>
+        <button type="button" class="swatch" data-color="#e0e7ff" aria-label="Background indigo #e0e7ff" title="#e0e7ff"></button>
+        <button type="button" class="swatch" data-color="#d1fae5" aria-label="Background mint #d1fae5" title="#d1fae5"></button>
+        <button type="button" class="swatch" data-color="#fef08a" aria-label="Background yellow #fef08a" title="#fef08a"></button>
+        <button type="button" class="swatch" data-color="#fce7f3" aria-label="Background pink #fce7f3" title="#fce7f3"></button>
+        <input type="color" id="bg-custom" class="swatch-color" value="#e0e7ff" aria-label="Custom background color" title="Custom background color" />
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Fill style</span>
+      <div class="seg-row" data-prop="fillStyle">
+        <button type="button" class="seg-btn" data-value="solid" aria-pressed="true" title="Solid fill">Solid</button>
+        <button type="button" class="seg-btn" data-value="sketch" aria-pressed="false" title="Sketch hachure fill">Sketch</button>
+        <button type="button" class="seg-btn" data-value="cross" aria-pressed="false" title="Cross-hatch fill">Cross</button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Stroke width</span>
+      <div class="seg-row" data-prop="strokeWidth">
+        <button type="button" class="seg-btn" data-value="1.5" aria-pressed="false" title="Thin (1.5px)">Thin</button>
+        <button type="button" class="seg-btn" data-value="2" aria-pressed="true" title="Medium (2px)">Med</button>
+        <button type="button" class="seg-btn" data-value="4" aria-pressed="false" title="Bold (4px)">Bold</button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Stroke style</span>
+      <div class="seg-row" data-prop="strokeStyle">
+        <button type="button" class="seg-btn" data-value="solid" aria-pressed="true" title="Solid stroke">Solid</button>
+        <button type="button" class="seg-btn" data-value="dashed" aria-pressed="false" title="Dashed stroke">Dashed</button>
+        <button type="button" class="seg-btn" data-value="dotted" aria-pressed="false" title="Dotted stroke">Dotted</button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Sloppiness</span>
+      <div class="seg-row" data-prop="roughness">
+        <button type="button" class="seg-btn" data-value="0" aria-pressed="false" title="Clean geometry">Clean</button>
+        <button type="button" class="seg-btn" data-value="1" aria-pressed="true" title="Hand-drawn sketch">Sketch</button>
+        <button type="button" class="seg-btn" data-value="2.2" aria-pressed="false" title="Wild expressive lines">Wild</button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Font style</span>
+      <div class="seg-row" data-prop="fontStyle">
+        <button type="button" class="seg-btn" data-value="hand" aria-pressed="true" title="Handwritten">Hand</button>
+        <button type="button" class="seg-btn" data-value="sans" aria-pressed="false" title="Sans-serif">Sans</button>
+        <button type="button" class="seg-btn" data-value="code" aria-pressed="false" title="Monospace code">Code</button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Text align</span>
+      <div class="seg-row" data-prop="textAlign">
+        <button type="button" class="seg-btn" data-value="left" aria-pressed="false" title="Align left" aria-label="Align text left">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+        </button>
+        <button type="button" class="seg-btn" data-value="center" aria-pressed="true" title="Align center" aria-label="Align text center">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M5.5 18h13"/></svg>
+        </button>
+        <button type="button" class="seg-btn" data-value="right" aria-pressed="false" title="Align right" aria-label="Align text right">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M10 12h10M7 18h13"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <div class="insp-row-head">
+        <label class="insp-label" for="fontsize-slider">Font size</label>
+        <span id="fontsize-val" class="insp-val">18px</span>
+      </div>
+      <input type="range" id="fontsize-slider" class="insp-slider" min="12" max="64" step="1" value="18" />
+    </section>
+
+    <section class="insp-section">
+      <div class="insp-row-head">
+        <label class="insp-label" for="opacity-slider">Opacity</label>
+        <span id="opacity-val" class="insp-val">100%</span>
+      </div>
+      <input type="range" id="opacity-slider" class="insp-slider" min="15" max="100" step="1" value="100" />
+    </section>
+
+    <section id="edge-props" class="insp-section hidden">
+      <span class="insp-label">Edge routing</span>
+      <div class="seg-row" data-edge-prop="routing">
+        <button type="button" class="seg-btn" data-value="curved" aria-pressed="true" title="Curved bezier edge">Curved</button>
+        <button type="button" class="seg-btn" data-value="elbow" aria-pressed="false" title="Orthogonal elbow edge">Elbow</button>
+        <button type="button" class="seg-btn" data-value="straight" aria-pressed="false" title="Straight edge">Straight</button>
+      </div>
+      <div class="insp-subrow">
+        <button type="button" id="edge-arrow-start" class="seg-btn" aria-pressed="false" title="Toggle start arrowhead">← Start</button>
+        <button type="button" id="edge-arrow-end" class="seg-btn" aria-pressed="true" title="Toggle end arrowhead">End →</button>
+      </div>
+    </section>
+
+    <div class="insp-sep"></div>
+
+    <section class="insp-section">
+      <span class="insp-label">Align</span>
+      <div class="mini-grid-6">
+        <button type="button" id="align-left" class="mini-act" title="Align left edges" aria-label="Align left edges">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18"/><rect x="8" y="6" width="12" height="4" rx="1"/><rect x="8" y="14" width="7" height="4" rx="1"/></svg>
+        </button>
+        <button type="button" id="align-center" class="mini-act" title="Align horizontal centers" aria-label="Align horizontal centers">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18"/><rect x="5" y="6" width="14" height="4" rx="1"/><rect x="8" y="14" width="8" height="4" rx="1"/></svg>
+        </button>
+        <button type="button" id="align-right" class="mini-act" title="Align right edges" aria-label="Align right edges">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 3v18"/><rect x="4" y="6" width="12" height="4" rx="1"/><rect x="9" y="14" width="7" height="4" rx="1"/></svg>
+        </button>
+        <button type="button" id="align-top" class="mini-act" title="Align top edges" aria-label="Align top edges">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18"/><rect x="6" y="8" width="4" height="12" rx="1"/><rect x="14" y="8" width="4" height="7" rx="1"/></svg>
+        </button>
+        <button type="button" id="align-middle" class="mini-act" title="Align vertical centers" aria-label="Align vertical centers">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h18"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/></svg>
+        </button>
+        <button type="button" id="align-bottom" class="mini-act" title="Align bottom edges" aria-label="Align bottom edges">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 20h18"/><rect x="6" y="4" width="4" height="12" rx="1"/><rect x="14" y="9" width="4" height="7" rx="1"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Layers</span>
+      <div class="mini-grid-4">
+        <button type="button" id="act-back" class="mini-act" title="Send to back (Ctrl+[)" aria-label="Send to back">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M7 14l5 5 5-5M5 21h14"/></svg>
+        </button>
+        <button type="button" id="act-down" class="mini-act" title="Send backward ([)" aria-label="Send backward">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M7 14l5 5 5-5"/></svg>
+        </button>
+        <button type="button" id="act-up" class="mini-act" title="Bring forward (])" aria-label="Bring forward">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M7 10l5-5 5 5"/></svg>
+        </button>
+        <button type="button" id="act-front" class="mini-act" title="Bring to front (Ctrl+])" aria-label="Bring to front">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M7 10l5-5 5 5M5 3h14"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="insp-section">
+      <span class="insp-label">Actions</span>
+      <div class="mini-grid-4">
+        <button type="button" id="act-group" class="mini-act" title="Group / Ungroup (Ctrl+G)" aria-label="Group or ungroup">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M14 5h4a1 1 0 0 1 1 1v4M10 19H6a1 1 0 0 1-1-1v-4"/></svg>
+        </button>
+        <button type="button" id="act-lock" class="mini-act" title="Lock / Unlock (Ctrl+Shift+L)" aria-label="Lock or unlock">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+        <button type="button" id="act-dup" class="mini-act" title="Duplicate (Ctrl+D)" aria-label="Duplicate">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button type="button" id="act-del" class="mini-act danger" title="Delete (Del)" aria-label="Delete">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        </button>
+      </div>
+    </section>
+  </aside>
 
   <!-- Floating Visual Diff Review Bar -->
   <div id="diff-bar" class="diff-bar glass" aria-label="Visual diff review">
@@ -185,13 +391,26 @@
     </div>
   </aside>
 
-  <!-- Bottom Left: Zoom & Delete -->
+  <!-- Bottom Left: Zoom & History/Snap/Help -->
   <div class="bottom-left">
     <div class="mini-bar glass">
-      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-      <button type="button" id="zoom-val">100%</button>
-      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-      <button type="button" id="zoom-fit" title="Fit board">⤢</button>
+      <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (Ctrl+-)">−</button>
+      <button type="button" id="zoom-val" title="Reset zoom (Ctrl+0)">100%</button>
+      <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (Ctrl++)">+</button>
+      <button type="button" id="zoom-fit" title="Fit board (Shift+1)" aria-label="Zoom to fit">⤢</button>
+    </div>
+    <div class="mini-bar glass">
+      <button type="button" id="btn-undo" aria-disabled="true" aria-label="Undo" title="Undo (Ctrl+Z)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+      </button>
+      <button type="button" id="btn-redo" aria-disabled="true" aria-label="Redo" title="Redo (Ctrl+Y)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+      </button>
+      <span class="mini-sep" role="separator" aria-orientation="vertical"></span>
+      <button type="button" id="btn-snap" aria-pressed="false" aria-label="Snap to Grid" title="Snap to Grid">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16M8 4v16M16 4v16"/></svg>
+      </button>
+      <button type="button" id="btn-help" aria-label="Keyboard shortcuts" title="Keyboard Shortcuts (?)">?</button>
     </div>
   </div>
 
@@ -211,6 +430,31 @@
     </div>
   </div>
 
+  <!-- Native Right-Click Context Menu -->
+  <span id="context-anchor" class="menu-anchor" aria-hidden="true"></span>
+  <div id="context-menu" popover="auto" role="menu" focusgroup="menu nomemory" aria-label="Canvas context menu">
+    <button type="button" class="menu-item" role="menuitem" data-ctx="cut"><span>Cut</span><kbd>Ctrl+X</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="copy"><span>Copy</span><kbd>Ctrl+C</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="paste"><span>Paste</span><kbd>Ctrl+V</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="copy-png"><span>Copy Image PNG</span></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="duplicate"><span>Duplicate</span><kbd>Ctrl+D</kbd></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="bring-front"><span>Bring to Front</span><kbd>Ctrl+]</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="bring-forward"><span>Bring Forward</span><kbd>]</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="send-backward"><span>Send Backward</span><kbd>[</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="send-back"><span>Send to Back</span><kbd>Ctrl+[</kbd></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="group"><span>Group Selection</span><kbd>Ctrl+G</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="ungroup"><span>Ungroup</span><kbd>Ctrl+Shift+G</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="lock"><span>Lock / Unlock</span><kbd>Ctrl+Shift+L</kbd></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="insert-image"><span>Insert Image…</span><kbd>I</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="select-all"><span>Select All</span><kbd>Ctrl+A</kbd></button>
+    <button type="button" class="menu-item" role="menuitem" data-ctx="fit"><span>Zoom to Fit</span><kbd>Shift+1</kbd></button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item danger" role="menuitem" data-ctx="delete"><span>Delete</span><kbd>Del</kbd></button>
+  </div>
+
   <!-- Circle-to-Edit Instruction Dialog -->
   <dialog id="circle-dialog" closedby="any" aria-labelledby="circle-title">
     <div class="dialog-head">
@@ -228,15 +472,75 @@
     </form>
   </dialog>
 
+  <!-- Command Palette Dialog -->
+  <dialog id="command-dialog" class="command-dialog" closedby="any" aria-labelledby="command-title">
+    <div class="dialog-head">
+      <h2 id="command-title">Command Palette</h2>
+      <button type="button" class="btn btn-icon" commandfor="command-dialog" command="close" aria-label="Close">✕</button>
+    </div>
+    <label class="sr-only" for="cmd-input">Search commands</label>
+    <input id="cmd-input" class="text-input" type="search" placeholder="Type a command or tool…" autocomplete="off" spellcheck="false" />
+    <div id="cmd-list" class="cmd-list" role="listbox" aria-label="Commands"></div>
+  </dialog>
+
+  <!-- Keyboard Shortcuts Dialog -->
+  <dialog id="help-dialog" class="help-dialog" closedby="any" aria-labelledby="help-title">
+    <div class="dialog-head">
+      <h2 id="help-title">Keyboard Shortcuts</h2>
+      <button type="button" class="btn btn-icon" commandfor="help-dialog" command="close" aria-label="Close">✕</button>
+    </div>
+    <div class="shortcut-grid">
+      <section class="shortcut-col">
+        <h3>Tools</h3>
+        <div class="shortcut-row"><span>Select</span><kbd>V</kbd></div>
+        <div class="shortcut-row"><span>Hand / Pan</span><kbd>H</kbd></div>
+        <div class="shortcut-row"><span>Rectangle</span><kbd>R</kbd></div>
+        <div class="shortcut-row"><span>Diamond</span><kbd>D</kbd></div>
+        <div class="shortcut-row"><span>Ellipse</span><kbd>O</kbd></div>
+        <div class="shortcut-row"><span>Database cylinder</span><kbd>B</kbd></div>
+        <div class="shortcut-row"><span>Sticky note</span><kbd>N</kbd></div>
+        <div class="shortcut-row"><span>Frame</span><kbd>F</kbd></div>
+        <div class="shortcut-row"><span>Arrow / Connect</span><kbd>A</kbd></div>
+        <div class="shortcut-row"><span>Line</span><kbd>L</kbd></div>
+        <div class="shortcut-row"><span>Freehand pen</span><kbd>P</kbd></div>
+        <div class="shortcut-row"><span>Text</span><kbd>T</kbd></div>
+        <div class="shortcut-row"><span>Insert image</span><kbd>I</kbd></div>
+        <div class="shortcut-row"><span>Circle-to-Edit</span><kbd>C</kbd></div>
+        <div class="shortcut-row"><span>Eraser</span><kbd>E</kbd></div>
+      </section>
+      <section class="shortcut-col">
+        <h3>Editing &amp; View</h3>
+        <div class="shortcut-row"><span>Command palette</span><kbd>Ctrl+K</kbd></div>
+        <div class="shortcut-row"><span>Undo / Redo</span><kbd>Ctrl+Z / Y</kbd></div>
+        <div class="shortcut-row"><span>Cut / Copy / Paste</span><kbd>Ctrl+X / C / V</kbd></div>
+        <div class="shortcut-row"><span>Duplicate</span><kbd>Ctrl+D</kbd></div>
+        <div class="shortcut-row"><span>Select all</span><kbd>Ctrl+A</kbd></div>
+        <div class="shortcut-row"><span>Delete selected</span><kbd>Del</kbd></div>
+        <div class="shortcut-row"><span>Group / Ungroup</span><kbd>Ctrl+G / +Shift+G</kbd></div>
+        <div class="shortcut-row"><span>Lock / Unlock</span><kbd>Ctrl+Shift+L</kbd></div>
+        <div class="shortcut-row"><span>Bring forward / front</span><kbd>] / Ctrl+]</kbd></div>
+        <div class="shortcut-row"><span>Send backward / back</span><kbd>[ / Ctrl+[</kbd></div>
+        <div class="shortcut-row"><span>Zoom to fit</span><kbd>Shift+1</kbd></div>
+        <div class="shortcut-row"><span>Reset zoom</span><kbd>Ctrl+0</kbd></div>
+        <div class="shortcut-row"><span>Pan (hold)</span><kbd>Space</kbd></div>
+        <div class="shortcut-row"><span>Shortcuts help</span><kbd>?</kbd></div>
+      </section>
+    </div>
+  </dialog>
+
   <!-- Export Dialog -->
   <dialog id="export-dialog" closedby="any" aria-labelledby="export-title">
     <div class="dialog-head">
       <h2 id="export-title">Export Zeltra Board</h2>
       <button type="button" class="btn btn-icon" commandfor="export-dialog" command="close" aria-label="Close">✕</button>
     </div>
-    <p style="margin:0 0 14px;font-size:0.84rem;color:var(--text-muted);">
+    <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted);">
       Save your structured <code>.zeltra.json</code>, crisp vector SVG, 2× PNG, or replay video.
     </p>
+    <label class="export-option" for="export-bg-check">
+      <input type="checkbox" id="export-bg-check" checked />
+      <span>Include background</span>
+    </label>
     <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
       <button type="button" id="exp-json" class="btn btn-primary">.zeltra.json</button>
       <button type="button" id="exp-png" class="btn">PNG (2× HD)</button>

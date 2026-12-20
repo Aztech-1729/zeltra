@@ -6,7 +6,8 @@ export type NodeKind =
   | 'sticky'
   | 'text'
   | 'frame'
-  | 'freehand';
+  | 'freehand'
+  | 'image';
 
 export type EdgeRouting = 'straight' | 'curved' | 'elbow';
 
@@ -30,6 +31,7 @@ export interface NodeStyle {
   opacity?: number;
   fontSize?: number;
   fontStyle?: 'hand' | 'sans' | 'code';
+  textAlign?: 'left' | 'center' | 'right';
 }
 
 export interface CursorPoint {
@@ -59,6 +61,9 @@ export interface ZeltraNode {
   w: number;
   h: number;
   label?: string;
+  src?: string;
+  locked?: boolean;
+  groupId?: string;
   points?: Array<{ x: number; y: number }>;
   seed?: number;
   style?: NodeStyle;
@@ -71,6 +76,8 @@ export interface ZeltraEdge {
   to: string;
   label?: string;
   routing?: EdgeRouting;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
   style?: Pick<NodeStyle, 'stroke' | 'strokeWidth' | 'strokeStyle' | 'roughness'>;
   seed?: number;
   diff: DiffMeta;

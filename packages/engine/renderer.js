@@ -92,19 +92,66 @@ function wrapText(ctx, text, maxW) {
   return out;
 }
 
+const imageCache = new Map();
+const imageLoadCallbacks = new Map();
+
+export function isSafeImageSrc(src) {
+  return (
+    typeof src === 'string' &&
+    src.length > 0 &&
+    src.length <= 5_500_000 &&
+    (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(src) ||
+      /^(?:\/|\.{1,2}\/)?[A-Za-z0-9._\-/]+\.(?:png|jpe?g|gif|webp)$/i.test(src))
+  );
+}
+
+function getOrLoadImage(src, onImageLoad) {
+  if (!isSafeImageSrc(src)) return null;
+  let img = imageCache.get(src);
+  if (!img) {
+    if (typeof Image === 'undefined') return null;
+    img = new Image();
+    imageCache.set(src, img);
+    if (typeof onImageLoad === 'function') {
+      const cbs = imageLoadCallbacks.get(src) || new Set();
+      cbs.add(onImageLoad);
+      imageLoadCallbacks.set(src, cbs);
+    }
+    img.onload = () => {
+      const cbs = imageLoadCallbacks.get(src);
+      imageLoadCallbacks.delete(src);
+      if (cbs) for (const cb of cbs) cb();
+    };
+    img.onerror = () => {
+      imageLoadCallbacks.delete(src);
+    };
+    img.src = src;
+    return img;
+  }
+  if (!img.complete && typeof onImageLoad === 'function') {
+    const cbs = imageLoadCallbacks.get(src) || new Set();
+    cbs.add(onImageLoad);
+    imageLoadCallbacks.set(src, cbs);
+  }
+  return img;
+}
+
 function drawLabel(ctx, text, cx, cy, maxW, style, color) {
   if (!text) return;
   const size = style?.fontSize || 18;
   const ff = getFontFamily(style?.fontStyle || 'hand');
+  const align = ['left', 'center', 'right'].includes(style?.textAlign) ? style.textAlign : 'center';
+  const innerW = Math.max(44, maxW - 22);
   ctx.save();
   ctx.font = `${(style?.fontStyle || 'hand') === 'hand' ? 600 : 500} ${size}px ${ff}`;
   ctx.fillStyle = color;
-  ctx.textAlign = 'center';
+  ctx.textAlign = align;
   ctx.textBaseline = 'middle';
-  const lines = wrapText(ctx, text, Math.max(44, maxW - 22));
+  const lines = wrapText(ctx, text, innerW);
   const lh = size * 1.24;
   const startY = cy - ((lines.length - 1) * lh) / 2;
-  lines.forEach((l, i) => ctx.fillText(l, cx, startY + i * lh));
+  const tx = align === 'left' ? cx - innerW / 2 : align === 'right' ? cx + innerW / 2 : cx;
+  lines.forEach((l, i) => ctx.fillText(l, tx, startY + i * lh));
   ctx.restore();
 }
 
@@ -144,7 +191,36 @@ function drawDiffBadge(ctx, x, y, w, diffState, zoom = 1) {
   ctx.restore();
 }
 
-export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = true } = {}) {
+function drawLockBadge(ctx, x, y, isDark = false) {
+  const bx = x - 4;
+  const by = y - 22;
+  const bw = 20;
+  const bh = 18;
+  ctx.save();
+  ctx.fillStyle = isDark ? 'rgba(30, 41, 59, 0.92)' : 'rgba(241, 245, 249, 0.95)';
+  ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 999);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tiny padlock icon
+  const icx = bx + bw / 2;
+  const icy = by + bh / 2;
+  ctx.strokeStyle = isDark ? '#cbd5e1' : '#334155';
+  ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(icx, icy - 1.5, 2.7, Math.PI, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.roundRect(icx - 3.8, icy - 1.2, 7.6, 5.8, 1.4);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = true, onImageLoad, isSelected = false } = {}) {
   const rng = mulberry32(node.seed || 42);
   const st = node.style || {};
   const fill = st.fill || 'transparent';
@@ -329,13 +405,92 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     drawLabel(ctx, node.label, x + w / 2, y + h / 2 - 2, w - 8, { ...st, fontStyle: st.fontStyle || 'hand' }, '#1e293b');
   } else if (node.kind === 'text') {
     const size = st.fontSize || 28;
+    const align = ['left', 'center', 'right'].includes(st.textAlign) ? st.textAlign : 'left';
+    const tx = align === 'center' ? x + w / 2 : align === 'right' ? x + w : x;
     ctx.font = `${(st.fontStyle || 'hand') === 'hand' ? 700 : 600} ${size}px ${getFontFamily(st.fontStyle || 'hand')}`;
     ctx.fillStyle = stroke;
-    ctx.textAlign = 'left';
+    ctx.textAlign = align;
     ctx.textBaseline = 'top';
     String(node.label || '').split('\n').forEach((line, i) => {
-      ctx.fillText(line, x, y + i * size * 1.25);
+      ctx.fillText(line, tx, y + i * size * 1.25);
     });
+  } else if (node.kind === 'image') {
+    const img = node.src ? getOrLoadImage(node.src, onImageLoad) : null;
+    const loaded = !!(img && img.complete && img.naturalWidth > 0);
+    if (loaded) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.clip();
+      if (hasFill) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, w, h);
+      }
+      const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      const dx = x + (w - dw) / 2;
+      const dy = y + (h - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.fillStyle = hasFill ? fill : isDark ? 'rgba(30, 41, 59, 0.55)' : 'rgba(241, 245, 249, 0.85)';
+      ctx.fill();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.5)' : 'rgba(100, 116, 139, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Sleek image placeholder icon & status text
+      const icx = x + w / 2;
+      const icy = y + h / 2 - 8;
+      const iw = Math.min(34, w * 0.25);
+      const ih = Math.min(26, h * 0.25);
+      if (iw >= 14 && ih >= 10) {
+        ctx.strokeStyle = isDark ? '#94a3b8' : '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(icx - iw / 2, icy - ih / 2, iw, ih, 4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(icx - iw / 2 + 4, icy + ih / 2 - 5);
+        ctx.lineTo(icx - iw / 6, icy - 1);
+        ctx.lineTo(icx + iw / 8, icy + ih / 4 - 2);
+        ctx.lineTo(icx + iw / 4, icy + 1);
+        ctx.lineTo(icx + iw / 2 - 4, icy + ih / 2 - 5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = isDark ? '#94a3b8' : '#64748b';
+      ctx.font = '600 12px "Inter", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(node.src && isSafeImageSrc(node.src) ? 'Loading image…' : 'Image', icx, icy + ih / 2 + 6);
+      ctx.restore();
+    }
+
+    if (isSelected) {
+      ctx.save();
+      ctx.strokeStyle = '#6366f1';
+      ctx.lineWidth = Math.max(1.8, sw);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.stroke();
+      ctx.restore();
+    } else if (loaded && st.stroke && st.stroke !== 'transparent' && sw > 0) {
+      ctx.save();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = sw;
+      applyDash(ctx, st.strokeStyle || 'solid', sw);
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.stroke();
+      ctx.restore();
+    }
   } else if (node.kind === 'freehand') {
     const pts = node.points || [];
     if (pts.length > 1) {
@@ -371,6 +526,9 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   if (diffState !== 'committed' && node.kind !== 'freehand') {
     drawDiffBadge(ctx, x, y, w, diffState, zoom);
   }
+  if (node.locked === true) {
+    drawLockBadge(ctx, x, y, isDark);
+  }
 }
 
 export function getEdgeAnchors(a, b) {
@@ -392,23 +550,106 @@ export function getEdgeAnchors(a, b) {
     : { x1: ax, y1: a.y - pad, x2: bx, y2: b.y + b.h + pad, dir: 'v' };
 }
 
-export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true } = {}) {
+function getEdgeGeometry(edge, nodeMap) {
   const a = nodeMap.get(edge.from);
   const b = nodeMap.get(edge.to);
-  if (!a || !b) return;
-
+  if (!a || !b) return null;
   const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, b);
+  const routing = edge.routing || 'curved';
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+
+  let startAngle = Math.atan2(y1 - y2, x1 - x2);
+  let endAngle = Math.atan2(y2 - y1, x2 - x1);
+  let lx = mx;
+  let ly = my - 12;
+  let cx1 = x1;
+  let cy1 = y1;
+  let cx2 = x2;
+  let cy2 = y2;
+
+  if (routing === 'elbow') {
+    if (dir === 'h') {
+      startAngle = mx >= x1 ? Math.PI : 0;
+      endAngle = x2 >= mx ? 0 : Math.PI;
+      lx = mx;
+      ly = my - 10;
+    } else {
+      startAngle = my >= y1 ? -Math.PI / 2 : Math.PI / 2;
+      endAngle = y2 >= my ? Math.PI / 2 : -Math.PI / 2;
+      lx = mx;
+      ly = my - 10;
+    }
+  } else if (routing !== 'straight') {
+    cx1 = dir === 'h' ? mx : x1;
+    cy1 = dir === 'h' ? y1 : my;
+    cx2 = dir === 'h' ? mx : x2;
+    cy2 = dir === 'h' ? y2 : my;
+    if (cx1 !== x1 || cy1 !== y1) startAngle = Math.atan2(y1 - cy1, x1 - cx1);
+    if (x2 !== cx2 || y2 !== cy2) endAngle = Math.atan2(y2 - cy2, x2 - cx2);
+    lx = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8;
+    ly = (y1 + 3 * cy1 + 3 * cy2 + y2) / 8 - 10;
+  }
+
+  return { x1, y1, x2, y2, dir, mx, my, cx1, cy1, cx2, cy2, startAngle, endAngle, lx, ly, routing };
+}
+
+function traceEdgePath(ctx, g) {
+  ctx.beginPath();
+  ctx.moveTo(g.x1, g.y1);
+  if (g.routing === 'straight') {
+    ctx.lineTo(g.x2, g.y2);
+  } else if (g.routing === 'elbow') {
+    if (g.dir === 'h') {
+      ctx.lineTo(g.mx, g.y1);
+      ctx.lineTo(g.mx, g.y2);
+      ctx.lineTo(g.x2, g.y2);
+    } else {
+      ctx.lineTo(g.x1, g.my);
+      ctx.lineTo(g.x2, g.my);
+      ctx.lineTo(g.x2, g.y2);
+    }
+  } else {
+    ctx.bezierCurveTo(g.cx1, g.cy1, g.cx2, g.cy2, g.x2, g.y2);
+  }
+}
+
+function drawArrowhead(ctx, x, y, angle, head = 12) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - Math.cos(angle - 0.45) * head, y - Math.sin(angle - 0.45) * head);
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - Math.cos(angle + 0.45) * head, y - Math.sin(angle + 0.45) * head);
+  ctx.stroke();
+}
+
+export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true, isSelected = false } = {}) {
+  const g = getEdgeGeometry(edge, nodeMap);
+  if (!g) return;
+
   const diffState = showDiff ? edge.diff?.state || 'committed' : 'committed';
   const cfg = DIFF_PALETTE[diffState];
   const color = cfg ? cfg.border : resolveInk(edge.style?.stroke || '#64748b', isDark);
   const sw = edge.style?.strokeWidth ?? 2;
 
   ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (isSelected) {
+    ctx.save();
+    ctx.strokeStyle = isDark ? 'rgba(129, 140, 248, 0.85)' : 'rgba(99, 102, 241, 0.85)';
+    ctx.lineWidth = sw + 8;
+    ctx.setLineDash([8, 6]);
+    ctx.globalAlpha = 0.55;
+    traceEdgePath(ctx, g);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = cfg ? sw + 0.6 : sw;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
   if (diffState === 'deleted') {
     ctx.setLineDash([6, 5]);
     ctx.globalAlpha = 0.65;
@@ -416,66 +657,26 @@ export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true
     applyDash(ctx, edge.style?.strokeStyle || 'solid', sw);
   }
 
-  let endAngle = Math.atan2(y2 - y1, x2 - x1);
-  let lx = (x1 + x2) / 2;
-  let ly = (y1 + y2) / 2 - 12;
-
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  if (edge.routing === 'straight') {
-    ctx.lineTo(x2, y2);
-  } else if (edge.routing === 'elbow') {
-    if (dir === 'h') {
-      const mx = (x1 + x2) / 2;
-      ctx.lineTo(mx, y1);
-      ctx.lineTo(mx, y2);
-      ctx.lineTo(x2, y2);
-      endAngle = x2 >= mx ? 0 : Math.PI;
-      lx = mx;
-      ly = (y1 + y2) / 2 - 10;
-    } else {
-      const my = (y1 + y2) / 2;
-      ctx.lineTo(x1, my);
-      ctx.lineTo(x2, my);
-      ctx.lineTo(x2, y2);
-      endAngle = y2 >= my ? Math.PI / 2 : -Math.PI / 2;
-      lx = (x1 + x2) / 2;
-      ly = my - 10;
-    }
-  } else {
-    // Smooth curved bezier
-    const cx1 = dir === 'h' ? (x1 + x2) / 2 : x1;
-    const cy1 = dir === 'h' ? y1 : (y1 + y2) / 2;
-    const cx2 = dir === 'h' ? (x1 + x2) / 2 : x2;
-    const cy2 = dir === 'h' ? y2 : (y1 + y2) / 2;
-    ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x2, y2);
-    endAngle = Math.atan2(y2 - cy2, x2 - cx2);
-    lx = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8;
-    ly = (y1 + 3 * cy1 + 3 * cy2 + y2) / 8 - 10;
-  }
+  traceEdgePath(ctx, g);
   ctx.stroke();
 
-  // Arrowhead
+  // Arrowheads
   const head = 12;
   ctx.setLineDash([]);
-  ctx.beginPath();
-  ctx.moveTo(x2, y2);
-  ctx.lineTo(x2 - Math.cos(endAngle - 0.45) * head, y2 - Math.sin(endAngle - 0.45) * head);
-  ctx.moveTo(x2, y2);
-  ctx.lineTo(x2 - Math.cos(endAngle + 0.45) * head, y2 - Math.sin(endAngle + 0.45) * head);
-  ctx.stroke();
+  if (edge.arrowStart === true) drawArrowhead(ctx, g.x1, g.y1, g.startAngle, head);
+  if (edge.arrowEnd !== false) drawArrowhead(ctx, g.x2, g.y2, g.endAngle, head);
 
   if (edge.label) {
     ctx.font = '600 13px "Inter", system-ui, sans-serif';
     const tw = ctx.measureText(edge.label).width;
     ctx.fillStyle = isDark ? 'rgba(12,18,32,0.88)' : 'rgba(250,250,249,0.9)';
     ctx.beginPath();
-    ctx.roundRect(lx - tw / 2 - 5, ly - 9, tw + 10, 18, 6);
+    ctx.roundRect(g.lx - tw / 2 - 5, g.ly - 9, tw + 10, 18, 6);
     ctx.fill();
     ctx.fillStyle = cfg ? cfg.border : isDark ? '#cbd5e1' : '#334155';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(edge.label, lx, ly);
+    ctx.fillText(edge.label, g.lx, g.ly);
   }
 
   ctx.restore();
@@ -596,17 +797,128 @@ export function getDocumentBounds(doc, padding = 60) {
   };
 }
 
-export function hitTestNode(node, px, py, pad = 6) {
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
+  return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+}
+
+function cubicPoint(p0, p1, p2, p3, t) {
+  const mt = 1 - t;
+  return mt ** 3 * p0 + 3 * mt ** 2 * t * p1 + 3 * mt * t ** 2 * p2 + t ** 3 * p3;
+}
+
+export function getResizeHandles(bounds) {
+  if (!bounds) return [];
+  const { x, y, w, h } = bounds;
+  const mx = x + w / 2;
+  const my = y + h / 2;
+  return [
+    { id: 'nw', x, y, cursor: 'nwse-resize' },
+    { id: 'n', x: mx, y, cursor: 'ns-resize' },
+    { id: 'ne', x: x + w, y, cursor: 'nesw-resize' },
+    { id: 'e', x: x + w, y: my, cursor: 'ew-resize' },
+    { id: 'se', x: x + w, y: y + h, cursor: 'nwse-resize' },
+    { id: 's', x: mx, y: y + h, cursor: 'ns-resize' },
+    { id: 'sw', x, y: y + h, cursor: 'nesw-resize' },
+    { id: 'w', x, y: my, cursor: 'ew-resize' },
+  ];
+}
+
+export function getSelectionBounds(nodes) {
+  if (!Array.isArray(nodes) || nodes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    if (!n) continue;
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.w);
+    maxY = Math.max(maxY, n.y + n.h);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+export function computeFreehandBounds(absPts) {
+  if (!Array.isArray(absPts) || absPts.length === 0) {
+    return { x: 0, y: 0, w: 8, h: 8, points: [] };
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of absPts) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  return {
+    x: minX,
+    y: minY,
+    w: Math.max(8, maxX - minX),
+    h: Math.max(8, maxY - minY),
+    points: absPts.map((p) => ({ x: p.x - minX, y: p.y - minY })),
+  };
+}
+
+export function hitTestEdge(edge, nodeMap, px, py, tol = 8) {
+  const g = getEdgeGeometry(edge, nodeMap);
+  if (!g) return false;
+  if (g.routing === 'straight') {
+    return distToSegment(px, py, g.x1, g.y1, g.x2, g.y2) <= tol;
+  }
+  if (g.routing === 'elbow') {
+    if (g.dir === 'h') {
+      return (
+        distToSegment(px, py, g.x1, g.y1, g.mx, g.y1) <= tol ||
+        distToSegment(px, py, g.mx, g.y1, g.mx, g.y2) <= tol ||
+        distToSegment(px, py, g.mx, g.y2, g.x2, g.y2) <= tol
+      );
+    }
+    return (
+      distToSegment(px, py, g.x1, g.y1, g.x1, g.my) <= tol ||
+      distToSegment(px, py, g.x1, g.my, g.x2, g.my) <= tol ||
+      distToSegment(px, py, g.x2, g.my, g.x2, g.y2) <= tol
+    );
+  }
+  const steps = 28;
+  let prevX = g.x1;
+  let prevY = g.y1;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const cx = cubicPoint(g.x1, g.cx1, g.cx2, g.x2, t);
+    const cy = cubicPoint(g.y1, g.cy1, g.cy2, g.y2, t);
+    if (distToSegment(px, py, prevX, prevY, cx, cy) <= tol) return true;
+    prevX = cx;
+    prevY = cy;
+  }
+  return false;
+}
+
+export function hitTestNode(node, px, py, pad = 6, edgeOrHeader = false) {
   if (node.kind === 'freehand') {
     const pts = node.points || [];
     for (let i = 1; i < pts.length; i++) {
       const x1 = node.x + pts[i - 1].x, y1 = node.y + pts[i - 1].y;
       const x2 = node.x + pts[i].x, y2 = node.y + pts[i].y;
-      const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
-      const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
-      if (Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1))) <= pad + 6) return true;
+      if (distToSegment(px, py, x1, y1, x2, y2) <= pad + 6) return true;
     }
     return false;
+  }
+  if (node.kind === 'frame' && edgeOrHeader) {
+    const inHeader = px >= node.x - pad && px <= node.x + node.w + pad && py >= node.y - pad && py <= node.y + 28;
+    if (inHeader) return true;
+    const edgeTol = pad + 6;
+    const inOuter =
+      px >= node.x - edgeTol &&
+      px <= node.x + node.w + edgeTol &&
+      py >= node.y - edgeTol &&
+      py <= node.y + node.h + edgeTol;
+    if (!inOuter) return false;
+    return (
+      Math.abs(px - node.x) <= edgeTol ||
+      Math.abs(px - (node.x + node.w)) <= edgeTol ||
+      Math.abs(py - node.y) <= edgeTol ||
+      Math.abs(py - (node.y + node.h)) <= edgeTol
+    );
   }
   return px >= node.x - pad && px <= node.x + node.w + pad && py >= node.y - pad && py <= node.y + node.h + pad;
 }
