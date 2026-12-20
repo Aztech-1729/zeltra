@@ -206,10 +206,12 @@ function updateUndoUI() {
 
 function performUndo() {
   if (!state.undoStack.length || !canEdit()) return;
+  cancelAutoAccept();
   state.redoStack.push(JSON.stringify(state.doc));
   state.doc = JSON.parse(state.undoStack.pop());
   state.selectedIds.clear();
   state.selectedEdgeId = null;
+  state.edgeFromId = null;
   hideReviewCard();
   updateUndoUI();
   let pausedAutoAccept = false;
@@ -219,7 +221,7 @@ function performUndo() {
     updateAutoAcceptUI();
     pausedAutoAccept = true;
   }
-  save({ skipUndo: true });
+  save();
   updateUI();
   requestRender();
   toast(pausedAutoAccept ? 'Undo restored pending changes — Auto-Accept paused' : 'Undo');
@@ -227,26 +229,167 @@ function performUndo() {
 
 function performRedo() {
   if (!state.redoStack.length || !canEdit()) return;
+  cancelAutoAccept();
   state.undoStack.push(JSON.stringify(state.doc));
   state.doc = JSON.parse(state.redoStack.pop());
   state.selectedIds.clear();
   state.selectedEdgeId = null;
+  state.edgeFromId = null;
   hideReviewCard();
   updateUndoUI();
-  save({ skipUndo: true });
+  save();
   updateUI();
   requestRender();
   toast('Redo');
 }
 
-// Revision and local draft are persisted together; never silently overwrite a conflict.
-const sync = { storeId: null, revision: null, baseDoc: null, dirty: false, generation: 0, pending: null, conflict: null, ready: false, clientId: crypto.randomUUID?.() || Math.random().toString(36).slice(2), retry: 0 };
+// Revision and local draft are persisted together; never silently overwrite a genuine human conflict.
+const sync = { storeId: null, revision: null, baseDoc: null, dirty: false, dirtySource: null, generation: 0, pending: null, conflict: null, ready: false, clientId: crypto.randomUUID?.() || Math.random().toString(36).slice(2), retry: 0 };
 let retryTimer;
+let autoAcceptTimer;
 let choreographyActive = false;
+
+// Smooth 60fps AI cursor animation engine (survives doc_update snapshots cleanly)
+const CURSOR_TRAIL_MAX_AGE = 1650;
+const CURSOR_TRAIL_MAX_PTS = 36;
+const CURSOR_FALLBACK_COLORS = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#6366f1'];
+const cursorAnim = new Map(); // agentId -> { targetX, targetY, renderX, renderY, lastRecvTs, active, label, trail: [] }
+let cursorRAF = null;
+let lastCursorFrame = 0;
+
+function agentColorFor(agentId) {
+  const existing = state.doc.agents?.find((a) => a.id === agentId);
+  if (existing?.color) return existing.color;
+  let hash = 0;
+  const s = String(agentId || '');
+  for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+  return CURSOR_FALLBACK_COLORS[Math.abs(hash) % CURSOR_FALLBACK_COLORS.length];
+}
+
+function agentRoleFor(agentId) {
+  const existing = state.doc.agents?.find((a) => a.id === agentId);
+  if (existing?.role) return existing.role;
+  const raw = String(agentId || 'Agent').replace(/^agt_/, '');
+  return raw ? raw[0].toUpperCase() + raw.slice(1) : 'Agent';
+}
+
+function updateActiveAgentsPill() {
+  const pillSpan = drawerToggle?.querySelector('span:last-child');
+  if (!pillSpan) return;
+  const known = state.doc.agents?.length || 0;
+  const liveCount = [...cursorAnim.values()].filter((c) => c.active && Date.now() - c.lastRecvTs < 30000).length;
+  const shown = Math.max(known, liveCount);
+  pillSpan.textContent = shown === 1 ? '1 AI Agent Live' : `${shown} AI Agents Live`;
+}
+
+function startCursorLoop() {
+  if (cursorRAF !== null || document.hidden) return;
+  lastCursorFrame = performance.now();
+  const tick = (now) => {
+    cursorRAF = null;
+    if (document.hidden) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastCursorFrame) / 1000));
+    lastCursorFrame = now;
+    const wallNow = Date.now();
+    // Critically-damped exponential easing: silky smooth glide between waypoints with zero jitter
+    const alpha = 1 - Math.exp(-14 * dt);
+    const minStep = 0.6 / Math.max(0.15, state.camera.zoom);
+    let keepAnimating = false;
+
+    for (const [agentId, c] of cursorAnim) {
+      const dx = c.targetX - c.renderX;
+      const dy = c.targetY - c.renderY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 0.15) {
+        c.renderX += dx * alpha;
+        c.renderY += dy * alpha;
+        if (Math.hypot(c.targetX - c.renderX, c.targetY - c.renderY) < 0.2) {
+          c.renderX = c.targetX;
+          c.renderY = c.targetY;
+        }
+        keepAnimating = true;
+      }
+
+      const lastPt = c.trail.at(-1);
+      if (!lastPt || Math.hypot(c.renderX - lastPt.x, c.renderY - lastPt.y) >= minStep) {
+        if (dist > 0.15 || !lastPt) {
+          c.trail.push({ x: c.renderX, y: c.renderY, ts: wallNow });
+          if (c.trail.length > CURSOR_TRAIL_MAX_PTS) c.trail.shift();
+        }
+      }
+
+      // Gracefully prune old trail points
+      while (c.trail.length > 0 && wallNow - c.trail[0].ts > CURSOR_TRAIL_MAX_AGE) {
+        c.trail.shift();
+      }
+      if (c.trail.length > 0) keepAnimating = true;
+
+      // Sync only pure {x, y, active} onto document agent record; keep ts/label in cursorAnim only
+      const ag = state.doc.agents?.find((a) => a.id === agentId);
+      if (ag) ag.cursor = { x: c.renderX, y: c.renderY, active: c.active };
+
+      // Keep pulsing animation alive while cursor is active and recent
+      if (c.active && wallNow - c.lastRecvTs < 30000) keepAnimating = true;
+    }
+
+    requestRender();
+    if (keepAnimating) {
+      cursorRAF = requestAnimationFrame(tick);
+    }
+  };
+  cursorRAF = requestAnimationFrame(tick);
+}
+
+function updateAgentCursorTarget(agentId, x, y, meta = {}) {
+  if (typeof agentId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const ts = Number.isFinite(meta.ts) ? meta.ts : Date.now();
+  const wallNow = Date.now();
+  let c = cursorAnim.get(agentId);
+  if (!c) {
+    c = {
+      targetX: x,
+      targetY: y,
+      renderX: x,
+      renderY: y,
+      lastRecvTs: wallNow,
+      serverTs: ts,
+      active: true,
+      label: meta.label || '',
+      trail: [{ x, y, ts: wallNow }],
+    };
+    cursorAnim.set(agentId, c);
+  } else {
+    // Ignore stale out-of-order timestamps if provided by server replay
+    if (Number.isFinite(meta.ts) && Number.isFinite(c.serverTs) && meta.ts < c.serverTs) return;
+    c.targetX = x;
+    c.targetY = y;
+    c.lastRecvTs = wallNow;
+    c.serverTs = ts;
+    c.active = true;
+    if (typeof meta.label === 'string') c.label = meta.label;
+    if (!c.trail.length) c.trail.push({ x: c.renderX, y: c.renderY, ts: wallNow });
+  }
+  const ag = state.doc.agents?.find((a) => a.id === agentId);
+  if (ag) ag.cursor = { x: c.renderX, y: c.renderY, active: true };
+  updateActiveAgentsPill();
+  startCursorLoop();
+}
+
+function reapplyLiveCursorsToDoc(doc) {
+  if (!doc || !Array.isArray(doc.agents)) return;
+  const wallNow = Date.now();
+  for (const ag of doc.agents) {
+    const c = cursorAnim.get(ag.id);
+    if (c && c.active && wallNow - c.lastRecvTs < 60000) {
+      ag.cursor = { x: c.renderX, y: c.renderY, active: true };
+    }
+  }
+}
 
 function persistLocal() {
   try {
-    localStorage.setItem(SYNC_KEY, JSON.stringify({ doc: state.doc, storeId: sync.storeId, revision: sync.revision, baseDoc: sync.baseDoc, dirty: sync.dirty }));
+    localStorage.setItem(SYNC_KEY, JSON.stringify({ doc: state.doc, storeId: sync.storeId, revision: sync.revision, baseDoc: sync.baseDoc, dirty: sync.dirty, dirtySource: sync.dirtySource }));
   } catch { toast('Local storage unavailable. Export your board to avoid losing edits.'); }
 }
 
@@ -257,6 +400,12 @@ function setSyncStatus(text, online = false) {
   if (pill) {
     pill.textContent = sync.conflict ? 'CONFLICT' : online ? 'LOCAL LIVE' : 'OFFLINE';
     pill.classList.toggle('online', online && !sync.conflict);
+    pill.classList.toggle('conflict', Boolean(sync.conflict));
+  }
+  const boardMeta = document.getElementById('studio-board-meta');
+  if (boardMeta) {
+    const statusLabel = sync.conflict ? 'Sync conflict' : online ? 'Live synced' : 'Local workspace';
+    boardMeta.textContent = `${state.doc.nodes.length} elements · ${state.doc.edges.length} connections · ${statusLabel}`;
   }
   for (const id of ['menu-use-shared', 'menu-publish-draft']) document.getElementById(id).hidden = !sync.conflict;
 }
@@ -280,10 +429,15 @@ function flushSync() {
   }
 }
 
-function save() {
+function save(opts = {}) {
   recordBoardChanges(state.doc);
   sync.generation++;
   sync.dirty = true;
+  if (opts.source === 'auto-accept') {
+    if (sync.dirtySource !== 'human') sync.dirtySource = 'auto-accept';
+  } else {
+    sync.dirtySource = 'human';
+  }
   persistLocal();
   queueMicrotask(flushSync);
 }
@@ -507,9 +661,37 @@ function draw() {
     ctx.restore();
   }
 
-  // Live Multi-Agent Cursors with trails
+  // Live Multi-Agent Cursors with smooth rAF interpolation, zoom-invariant arrows, and fading trails
+  const nowWall = Date.now();
+  const renderedAgentIds = new Set();
   for (const agent of state.doc.agents || []) {
-    renderAgentCursor(ctx, agent, state.trails.get(agent.id) || []);
+    const anim = cursorAnim.get(agent.id);
+    if (anim && anim.active) {
+      renderedAgentIds.add(agent.id);
+      const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
+      const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
+      renderAgentCursor(
+        ctx,
+        { ...agent, cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
+        anim.trail,
+        { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
+      );
+    } else if (agent?.cursor?.active) {
+      renderedAgentIds.add(agent.id);
+      renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
+    }
+  }
+  // Also render any active live cursors for agentIds not yet listed in doc.agents
+  for (const [agentId, anim] of cursorAnim) {
+    if (renderedAgentIds.has(agentId) || !anim.active) continue;
+    const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
+    const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
+    renderAgentCursor(
+      ctx,
+      { id: agentId, role: agentRoleFor(agentId), color: agentColorFor(agentId), cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
+      anim.trail,
+      { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
+    );
   }
 
   ctx.restore();
@@ -672,6 +854,7 @@ function deleteSelected() {
   const remIds = new Set(removable.map((n) => n.id));
   state.doc.nodes = state.doc.nodes.filter((n) => !remIds.has(n.id));
   state.doc.edges = state.doc.edges.filter((ed) => !remIds.has(ed.from) && !remIds.has(ed.to));
+  if (state.edgeFromId && remIds.has(state.edgeFromId)) state.edgeFromId = null;
   state.selectedIds.clear();
   hideReviewCard();
   save(); updateUI(); syncInspector(); requestRender();
@@ -959,6 +1142,7 @@ function closeContextMenu() {
 
 function openContextMenu(clientX, clientY) {
   if (!contextMenu) return;
+  closeContextMenu();
   const worldPt = screenToWorld(clientX, clientY);
   state.lastPointerWorld = worldPt;
 
@@ -1026,7 +1210,9 @@ function updateUI() {
   const planBtn=document.getElementById('studio-workspace');if(planBtn){planBtn.title=planCount?planCount+' project plan'+(planCount===1?'':'s')+' · focus on canvas':'No project plans on canvas yet';planBtn.setAttribute('aria-label',planBtn.title);}
   const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
   if(boardName)boardName.textContent=state.doc.title;
-  if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
+  const syncLabel=sync.conflict?'Sync conflict':(sync.ready&&state.ws?.readyState===WebSocket.OPEN)?'Live synced':'Local workspace';
+  if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · '+syncLabel;
+  updateActiveAgentsPill();
   studio?.refreshSuggestions();
   const stats = countDiffStats(state.doc);
   document.getElementById('diff-bar').classList.toggle('hidden', stats.total === 0);
@@ -1080,6 +1266,7 @@ function updateUI() {
       </div>`;
     card.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
+        if (!canEdit()) return;
         pushUndo();
         resolveItemDiff(state.doc, b.dataset.id, b.dataset.act);
         hideReviewCard(); save(); updateUI(); requestRender();
@@ -1117,10 +1304,12 @@ function hideReviewCard() {
 }
 
 document.getElementById('review-accept').addEventListener('click', () => {
+  if (!canEdit()) return;
   const id = reviewCard.dataset.targetId;
   if (id) { pushUndo(); if (resolveItemDiff(state.doc, id, 'accept')) { hideReviewCard(); save(); updateUI(); requestRender(); toast('Change accepted!'); } }
 });
 document.getElementById('review-reject').addEventListener('click', () => {
+  if (!canEdit()) return;
   const id = reviewCard.dataset.targetId;
   if (id) { pushUndo(); if (resolveItemDiff(state.doc, id, 'reject')) { hideReviewCard(); save(); updateUI(); requestRender(); toast('Change rejected'); } }
 });
@@ -1160,6 +1349,7 @@ function toggleAutoAcceptAI(force) {
   const target = typeof force === 'boolean' ? force : !autoAcceptAI;
   if (!target) {
     autoAcceptAI = false;
+    cancelAutoAccept();
     try { localStorage.setItem(AUTO_ACCEPT_KEY, '0'); } catch {}
     updateAutoAcceptUI();
     toast('Auto-Accept AI OFF — PR review required');
@@ -1189,11 +1379,13 @@ document.getElementById('menu-auto-accept')?.addEventListener('click', () => { h
 updateAutoAcceptUI();
 
 document.getElementById('btn-accept-all').addEventListener('click', () => {
+  if (!canEdit()) return;
   pushUndo();
   const n = resolveAllDiffs(state.doc, 'accept');
   hideReviewCard(); save(); updateUI(); requestRender(); toast(`Accepted ${n} changes!`);
 });
 document.getElementById('btn-reject-all').addEventListener('click', () => {
+  if (!canEdit()) return;
   pushUndo();
   const n = resolveAllDiffs(state.doc, 'reject');
   hideReviewCard(); save(); updateUI(); requestRender(); toast(`Rejected ${n} changes`);
@@ -1201,8 +1393,10 @@ document.getElementById('btn-reject-all').addEventListener('click', () => {
 
 // Replay Loop
 let replayTimer = null;
+let replayStepTimer = null;
 function startReplay() {
   if (!state.doc.history.length) return;
+  stopReplay();
   if (state.speed === 0) {
     state.replayStep = null; state.playing = false; tlPlayBtn.textContent = '▶';
     updateUI(); requestRender(); return;
@@ -1236,7 +1430,7 @@ function startReplay() {
       }
       requestRender();
       if (p < 1) replayTimer = requestAnimationFrame(frame);
-      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); setTimeout(playStep, state.speed === 3 ? 40 : 120); }
+      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); replayStepTimer = setTimeout(playStep, state.speed === 3 ? 40 : 120); }
     }
     replayTimer = requestAnimationFrame(frame);
   }
@@ -1246,6 +1440,9 @@ function startReplay() {
 function stopReplay() {
   state.playing = false;
   cancelAnimationFrame(replayTimer);
+  replayTimer = null;
+  clearTimeout(replayStepTimer);
+  replayStepTimer = null;
   tlPlayBtn.textContent = '▶';
 }
 
@@ -1273,15 +1470,24 @@ document.getElementById('btn-help')?.addEventListener('click', () => helpDialog?
 // WebM Export
 function exportReplayVideo() {
   if (!canvas.captureStream || !window.MediaRecorder) return toast('Video recording not supported in this browser');
+  const mimeType = MediaRecorder.isTypeSupported?.('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : MediaRecorder.isTypeSupported?.('video/webm') ? 'video/webm' : '';
   const stream = canvas.captureStream(30);
-  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+  let recorder;
+  try {
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  } catch {
+    return toast('Video recording codec not supported in this browser');
+  }
   const chunks = [];
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.onerror = () => toast('Video recording failed');
   recorder.onstop = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+    const url = URL.createObjectURL(new Blob(chunks, { type: mimeType || 'video/webm' }));
+    a.href = url;
     a.download = `zeltra-replay-${state.doc.boardId}.webm`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast('Replay video saved (.webm)!');
   };
   toast('Recording live replay…');
@@ -1550,24 +1756,49 @@ canvas.addEventListener('pointermove', (e) => {
     requestRender();
   } else if (inter.mode === 'resize') {
     const n = state.doc.nodes.find((x) => x.id === inter.id);
-    if (!n) return;
+    if (!n || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
     if (!inter.undoSaved) { pushUndo(); inter.undoSaved = true; }
     const dx = pt.x - inter.sx;
     const dy = pt.y - inter.sy;
     const o = inter.orig;
     const h = inter.handle;
     let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
-    if (h.includes('e')) nw = o.w + dx;
-    if (h.includes('s')) nh = o.h + dy;
-    if (h.includes('w')) { nx = o.x + dx; nw = o.w - dx; }
-    if (h.includes('n')) { ny = o.y + dy; nh = o.h - dy; }
+    if (h.includes('e')) nw = Math.max(32, o.w + dx);
+    if (h.includes('s')) nh = Math.max(28, o.h + dy);
+    if (h.includes('w')) {
+      const right = o.x + o.w;
+      nw = Math.max(32, o.w - dx);
+      nx = right - nw;
+    }
+    if (h.includes('n')) {
+      const bottom = o.y + o.h;
+      nh = Math.max(28, o.h - dy);
+      ny = bottom - nh;
+    }
     if (e.shiftKey && o.w > 0 && o.h > 0) {
       const ratio = o.w / o.h;
-      if (Math.abs(dx) >= Math.abs(dy)) nh = nw / ratio;
-      else nw = nh * ratio;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        nh = Math.max(28, nw / ratio);
+        if (h.includes('n')) ny = o.y + o.h - nh;
+      } else {
+        nw = Math.max(32, nh * ratio);
+        if (h.includes('w')) nx = o.x + o.w - nw;
+      }
     }
-    if (nw >= 32) { n.x = snap(nx); n.w = Math.max(32, nw); }
-    if (nh >= 28) { n.y = snap(ny); n.h = Math.max(28, nh); }
+    if (h.includes('w')) {
+      const snappedX = snap(nx);
+      const right = o.x + o.w;
+      if (right - snappedX >= 32) { n.x = snappedX; n.w = right - snappedX; }
+    } else {
+      n.x = o.x; n.w = Math.max(32, snap(nw));
+    }
+    if (h.includes('n')) {
+      const snappedY = snap(ny);
+      const bottom = o.y + o.h;
+      if (bottom - snappedY >= 28) { n.y = snappedY; n.h = bottom - snappedY; }
+    } else {
+      n.y = o.y; n.h = Math.max(28, snap(nh));
+    }
     requestRender();
   } else if (inter.mode === 'marquee') {
     inter.cx = pt.x; inter.cy = pt.y;
@@ -1594,7 +1825,8 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 
-canvas.addEventListener('pointerup', () => {
+canvas.addEventListener('pointerup', (e) => {
+  try { if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
   const inter = state.interaction;
   state.interaction = null;
   viewport.classList.remove('panning');
@@ -1642,7 +1874,8 @@ canvas.addEventListener('pointerup', () => {
   flushSync();
 });
 
-canvas.addEventListener('pointercancel', () => {
+canvas.addEventListener('pointercancel', (e) => {
+  try { if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
   const inter = state.interaction;
   state.interaction = null;
   viewport.classList.remove('panning');
@@ -1653,23 +1886,27 @@ canvas.addEventListener('pointercancel', () => {
 // Inline Text / Label Editor (Nodes & Edges!)
 function openInlineEditor(kind, target) {
   if (!target || (kind === 'node' && target.locked)) return;
-  state.editingTarget = { kind, id: target.id };
+  const origLabel = target.label || '';
+  state.editingTarget = { kind, id: target.id, origLabel, createdEmptyText: kind === 'node' && target.kind === 'text' && !origLabel };
   let sx, sy, w, h;
   if (kind === 'node') {
     const sp = worldToScreen(target.x, target.y);
     sx = sp.x; sy = sp.y;
-    w = Math.max(150, target.w * state.camera.zoom);
-    h = Math.max(44, target.h * state.camera.zoom);
+    w = Math.min(innerWidth - 16, Math.max(150, target.w * state.camera.zoom));
+    h = Math.min(innerHeight - 80, Math.max(44, target.h * state.camera.zoom));
   } else {
     const a = state.doc.nodes.find((n) => n.id === target.from);
     const b = state.doc.nodes.find((n) => n.id === target.to);
     const mx = a && b ? (a.x + a.w / 2 + b.x + b.w / 2) / 2 : 0;
     const my = a && b ? (a.y + a.h / 2 + b.y + b.h / 2) / 2 : 0;
     const sp = worldToScreen(mx, my);
-    sx = sp.x - 80; sy = sp.y - 20; w = 160; h = 38;
+    w = 160; h = 38;
+    sx = sp.x - w / 2; sy = sp.y - h / 2;
   }
+  sx = Math.max(8, Math.min(innerWidth - w - 8, sx));
+  sy = Math.max(60, Math.min(innerHeight - h - 8, sy));
   inlineEditor.hidden = false;
-  inlineEditor.value = target.label || '';
+  inlineEditor.value = origLabel;
   inlineEditor.style.left = `${sx}px`;
   inlineEditor.style.top = `${sy}px`;
   inlineEditor.style.width = `${w}px`;
@@ -1680,25 +1917,37 @@ function openInlineEditor(kind, target) {
 
 function commitInlineEdit() {
   if (!state.editingTarget) return;
-  const { kind, id } = state.editingTarget;
+  const { kind, id, origLabel, createdEmptyText } = state.editingTarget;
   state.editingTarget = null;
   const val = inlineEditor.value;
   inlineEditor.hidden = true;
+  let changed = false;
   if (kind === 'node') {
     const n = state.doc.nodes.find((x) => x.id === id);
     if (n) {
       if (n.kind === 'text' && !val.trim()) {
         state.doc.nodes = state.doc.nodes.filter((x) => x.id !== id);
         state.selectedIds.delete(id);
-      } else {
+        changed = !createdEmptyText;
+      } else if (val !== origLabel) {
         n.label = val;
+        changed = true;
       }
     }
   } else {
     const ed = state.doc.edges.find((x) => x.id === id);
-    if (ed) ed.label = val.trim();
+    const next = val.trim();
+    if (ed && next !== origLabel.trim()) {
+      ed.label = next;
+      changed = true;
+    }
   }
-  save(); requestRender(); flushSync();
+  if (!changed) {
+    if (!createdEmptyText && state.undoStack.length) { state.undoStack.pop(); updateUndoUI(); }
+    requestRender();
+    return;
+  }
+  save(); updateUI(); requestRender(); flushSync();
 }
 
 canvas.addEventListener('dblclick', (e) => {
@@ -1751,7 +2000,7 @@ document.getElementById('circle-form').addEventListener('submit', (e) => {
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const before = screenToWorld(e.clientX, e.clientY);
-  state.camera.zoom = Math.max(0.2, Math.min(4, state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
+  state.camera.zoom = Math.max(0.12, Math.min(4, state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
   const after = screenToWorld(e.clientX, e.clientY);
   state.camera.x += before.x - after.x;
   state.camera.y += before.y - after.y;
@@ -1761,7 +2010,7 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 document.getElementById('zoom-in').addEventListener('click', () => { state.camera.zoom = Math.min(4, state.camera.zoom * 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
-document.getElementById('zoom-out').addEventListener('click', () => { state.camera.zoom = Math.max(0.2, state.camera.zoom / 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
+document.getElementById('zoom-out').addEventListener('click', () => { state.camera.zoom = Math.max(0.12, state.camera.zoom / 1.16); document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`; requestRender(); });
 document.getElementById('zoom-val').addEventListener('click', () => { state.camera.zoom = 1; document.getElementById('zoom-val').textContent = '100%'; requestRender(); });
 document.getElementById('zoom-fit').addEventListener('click', () => fitBoard());
 document.getElementById('brand-btn').addEventListener('click', () => fitBoard());
@@ -1828,8 +2077,8 @@ async function importDiagramFile(f) {
   } catch (err) { toast('Import failed: ' + err.message); }
 }
 
-document.getElementById('menu-load-demo').addEventListener('click', () => { pushUndo(); state.doc = buildShowcaseDocument(); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
-document.getElementById('menu-new-blank').addEventListener('click', () => { pushUndo(); state.doc = createDocument({ title: 'Untitled Board' }); state.selectedIds.clear(); state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
+document.getElementById('menu-load-demo').addEventListener('click', () => { cancelAutoAccept(); pushUndo(); state.doc = buildShowcaseDocument(); state.selectedIds.clear(); state.selectedEdgeId = null; state.edgeFromId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
+document.getElementById('menu-new-blank').addEventListener('click', () => { cancelAutoAccept(); pushUndo(); state.doc = createDocument({ title: 'Untitled Board' }); state.selectedIds.clear(); state.selectedEdgeId = null; state.edgeFromId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); hideMenu(); });
 document.getElementById('menu-insert-image')?.addEventListener('click', () => { hideMenu(); imageInput?.click(); });
 document.getElementById('menu-cmd-palette')?.addEventListener('click', () => { hideMenu(); openCommandPalette(); });
 document.getElementById('menu-help')?.addEventListener('click', () => { hideMenu(); helpDialog?.showModal(); });
@@ -1837,7 +2086,7 @@ document.getElementById('menu-clear')?.addEventListener('click', () => {
   hideMenu();
   if (!canEdit()) return;
   if (confirm('Clear all nodes and edges from the board? You can Undo with Ctrl+Z.')) {
-    pushUndo(); state.doc.nodes = []; state.doc.edges = []; state.selectedIds.clear(); state.selectedEdgeId = null;
+    cancelAutoAccept(); pushUndo(); state.doc.nodes = []; state.doc.edges = []; state.selectedIds.clear(); state.selectedEdgeId = null; state.edgeFromId = null;
     save(); updateUI(); requestRender(); toast('Board cleared');
   }
 });
@@ -1991,18 +2240,50 @@ function focusPlan(planId = null) {
   return true;
 }
 
+function cancelAutoAccept() {
+  clearTimeout(autoAcceptTimer);
+  autoAcceptTimer = null;
+}
+
+function scheduleAutoAccept() {
+  cancelAutoAccept();
+  if (!autoAcceptAI || choreographyActive) return;
+  // Small debounce + jitter prevents racing across multiple open windows or mid-stream bursts
+  const delay = 220 + Math.floor(Math.random() * 220);
+  autoAcceptTimer = setTimeout(() => {
+    autoAcceptTimer = null;
+    if (!autoAcceptAI || !sync.ready || sync.dirty || sync.pending || sync.conflict || busyEditing() || choreographyActive || state.replayStep !== null) return;
+    const stats = countDiffStats(state.doc);
+    if (stats.total > 0) {
+      pushUndo();
+      const accepted = resolveAllDiffs(state.doc, 'accept');
+      hideReviewCard(); save({ source: 'auto-accept' }); updateUI(); requestRender();
+      toast(`Auto-accepted ${accepted} AI change${accepted === 1 ? '' : 's'} (Ctrl+Z to undo)`);
+    }
+  }, delay);
+}
+
 function applyShared(msg) {
   const check = validateDocument(msg.doc);
   if (!check.ok) throw Error('Invalid shared board');
+  reapplyLiveCursorsToDoc(check.document);
   state.doc = check.document; state.replayStep = null; state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard();
-  sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.dirty = false; sync.pending = null; sync.conflict = null;
+  if (state.edgeFromId && !state.doc.nodes.some((n) => n.id === state.edgeFromId)) state.edgeFromId = null;
+  sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.dirty = false; sync.dirtySource = null; sync.pending = null; sync.conflict = null;
+  if (countDiffStats(state.doc).total === 0) cancelAutoAccept();
   persistLocal(); updateUI(); requestRender(); setSyncStatus('MCP Live', true);
 }
 
 function conflict(msg) {
+  if (!busyEditing() && sync.dirtySource === 'auto-accept') {
+    // Auto-accept drafts are never precious human edits — adopt authoritative server state immediately
+    applyShared(msg);
+    return;
+  }
   if (!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId === msg.storeId && msg.revision >= sync.revision) {
     const merged = mergeBoards(sync.baseDoc, state.doc, msg.doc);
     if (merged.ok) {
+      reapplyLiveCursorsToDoc(merged.document);
       state.doc = merged.document; sync.storeId = msg.storeId; sync.revision = msg.revision;
       sync.baseDoc = structuredClone(msg.doc); sync.pending = null; sync.dirty = true; sync.generation++;
       persistLocal(); updateUI(); requestRender(); setSyncStatus('Merged concurrent edits', true);
@@ -2019,7 +2300,18 @@ function receiveShared(msg) {
   if (sync.ready && sync.storeId === msg.storeId && msg.revision < sync.revision) return;
   const initial = !sync.ready;
   sync.ready = true;
-  if (sync.conflict) { conflict(msg); return; }
+  if (!initial && !sync.dirty && !sync.pending && !sync.conflict && sync.storeId === msg.storeId && msg.revision === sync.revision) {
+    setSyncStatus('MCP Live', true);
+    return;
+  }
+  if (sync.conflict) {
+    if (!busyEditing() && (sync.dirtySource === 'auto-accept' || JSON.stringify(state.doc) === JSON.stringify(msg.doc))) {
+      applyShared(msg);
+      return;
+    }
+    conflict(msg);
+    return;
+  }
   const own = msg.clientId === sync.clientId && sync.pending?.requestId === msg.requestId;
   if (own) {
     const changed = sync.generation !== sync.pending.generation || busyEditing();
@@ -2029,11 +2321,15 @@ function receiveShared(msg) {
     return;
   }
   if (sync.dirty || sync.pending || busyEditing()) {
+    if (!busyEditing() && sync.dirtySource === 'auto-accept') { applyShared(msg); return; }
     if (initial && sync.storeId === msg.storeId && sync.revision === msg.revision && !sync.pending) { flushSync(); return; }
     if (!busyEditing() && JSON.stringify(state.doc) === JSON.stringify(msg.doc)) { applyShared(msg); return; }
     conflict(msg); return;
   }
-  if (initial && sync.storeId && sync.storeId !== msg.storeId) { conflict(msg); return; }
+  // Capture prior history length & pending count before applyShared overwrites sync.baseDoc
+  const prevHistoryLen = sync.baseDoc?.history?.length ?? state.doc.history.length;
+  const prevPending = sync.baseDoc ? countDiffStats(sync.baseDoc).total : 0;
+  // Never trap an idle/clean client in conflict when the server restarted with a new storeId
   applyShared(msg);
   if (initial) {
     const targetPlanId = new URLSearchParams(location.search).get('planId');
@@ -2041,23 +2337,42 @@ function receiveShared(msg) {
     else fitBoard();
   }
   if (!initial && autoAcceptAI && !choreographyActive) {
-    const stats = countDiffStats(state.doc);
-    if (stats.total > 0) {
-      pushUndo();
-      const accepted = resolveAllDiffs(state.doc, 'accept');
-      hideReviewCard(); save(); updateUI(); requestRender();
-      toast(`Auto-accepted ${accepted} AI change${accepted === 1 ? '' : 's'} (Ctrl+Z to undo)`);
-    }
+    const nextPending = countDiffStats(state.doc).total;
+    const newEntries = state.doc.history.slice(prevHistoryLen);
+    const hasNewAgentProposal = newEntries.some((h) => typeof h?.action === 'string' && h.action.startsWith('propose_') && h.agentId !== 'human');
+    // Only auto-accept genuinely new AI agent proposals — never re-accept a human Undo/rollback from another window
+    if (nextPending > 0 && hasNewAgentProposal && nextPending >= prevPending) scheduleAutoAccept();
+    else cancelAutoAccept();
   }
 }
 
-function reconnect() {
-  clearTimeout(retryTimer);
-  retryTimer = setTimeout(connectMCP, Math.min(8000, 500 * 2 ** Math.min(sync.retry++, 4)));
+function requestAuthoritativeSync() {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    try {
+      state.ws.send(JSON.stringify({ type: 'sync_request', requestId: crypto.randomUUID?.() || String(Date.now()) }));
+    } catch {
+      reconnect(true);
+    }
+    return;
+  }
+  sync.retry = 0;
+  connectMCP(true);
 }
 
-async function connectMCP() {
+function reconnect(immediate = false) {
+  clearTimeout(retryTimer);
+  const delay = immediate ? 0 : Math.min(8000, 500 * 2 ** Math.min(sync.retry++, 4));
+  retryTimer = setTimeout(() => connectMCP(false), delay);
+}
+
+async function connectMCP(force = false) {
   if (!['127.0.0.1', 'localhost'].includes(location.hostname) || !['http:', 'https:'].includes(location.protocol)) return;
+  if (!force && state.ws && (state.ws.readyState === WebSocket.CONNECTING || state.ws.readyState === WebSocket.OPEN)) return;
+  if (force && state.ws) {
+    const prev = state.ws;
+    state.ws = null;
+    try { prev.close(); } catch {}
+  }
   try {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
@@ -2066,15 +2381,21 @@ async function connectMCP() {
     if(typeof session.version==='string'){window.ZeltraAI.version=session.version;const pill=document.querySelector('.version-pill');if(pill)pill.textContent='v'+session.version;}
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
     state.ws = ws;
-    ws.onopen = () => { sync.retry = 0; setSyncStatus('Connecting…'); };
+    ws.onopen = () => {
+      if (state.ws !== ws) return;
+      sync.retry = 0;
+      setSyncStatus('Connecting…');
+    };
     ws.onmessage = (event) => {
+      if (state.ws !== ws) return;
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'doc_update') receiveShared(msg);
         else if (msg.type === 'conflict') {
           if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
           if (sync.storeId === msg.storeId && msg.revision < sync.revision) return;
-          conflict(msg);
+          if (!busyEditing() && sync.dirtySource === 'auto-accept') applyShared(msg);
+          else conflict(msg);
         } else if (msg.type === 'error') {
           if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
           sync.pending = null; sync.dirty = true; persistLocal(); setSyncStatus('Sync error', true); toast(msg.error || 'Shared board rejected this draft');
@@ -2082,25 +2403,33 @@ async function connectMCP() {
           focusPlan(msg.planId || null);
           try { window.focus(); } catch {}
         } else if (msg.type === 'cursor_move') {
-          const ag = state.doc.agents.find((a) => a.id === msg.agentId);
-          if (ag && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
-            ag.cursor = { x: msg.x, y: msg.y, active: true };
-            const tr = state.trails.get(ag.id) || [];
-            tr.push({ x: msg.x, y: msg.y }); if (tr.length > 18) tr.shift();
-            state.trails.set(ag.id, tr); requestRender();
+          if (typeof msg.agentId === 'string' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+            updateAgentCursorTarget(msg.agentId, msg.x, msg.y, { ts: msg.ts, label: msg.label });
           }
         }
       } catch (err) { toast('Bridge update rejected: ' + err.message); }
     };
     ws.onclose = () => {
       if (state.ws !== ws) return;
-      state.ws = null; sync.ready = false; sync.pending = null; persistLocal();
+      state.ws = null; sync.ready = false; sync.pending = null; cancelAutoAccept(); persistLocal();
       setSyncStatus(sync.conflict ? 'Sync conflict' : sync.dirty ? 'Offline draft' : 'Local Mode');
       reconnect();
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {
+      if (state.ws !== ws) return;
+      ws.close();
+    };
   } catch { sync.ready = false; setSyncStatus(sync.dirty ? 'Offline draft' : 'Local Mode'); reconnect(); }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    requestAuthoritativeSync();
+    if (cursorAnim.size) startCursorLoop();
+  }
+});
+addEventListener('focus', () => requestAuthoritativeSync());
+addEventListener('online', () => requestAuthoritativeSync());
 
 document.getElementById('menu-draft').addEventListener('click', () => {
   download(JSON.stringify(state.doc, null, 2), 'zeltra-recovery.zeltra.json', 'application/json'); hideMenu();
@@ -2191,7 +2520,7 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 
 // Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.4.0',
+  version: '0.4.1',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.selectedIds.clear(); state.selectedEdgeId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, materializeNode(node), opts); save(); updateUI(); requestRender(); return n.id; },
@@ -2199,9 +2528,8 @@ window.ZeltraAI = {
   proposeAddEdge: (edge, opts) => { const e = proposeAddEdge(state.doc, edge, opts); save(); updateUI(); requestRender(); return e.id; },
   resolveDiff: () => { throw new Error('Human review required in the Zeltra UI'); },
   resolveAll: () => { throw new Error('Human review required in the Zeltra UI'); },
-  moveCursor: (agentId, x, y) => {
-    const ag = state.doc.agents.find((a) => a.id === agentId);
-    if (ag) { ag.cursor = { x, y, active: true }; requestRender(); }
+  moveCursor: (agentId, x, y, opts = {}) => {
+    updateAgentCursorTarget(agentId, x, y, opts);
   },
   getCircledContext: () => (state.doc.spatialPrompts || []).filter((p) => p.status === 'pending'),
   exportJSON: () => JSON.stringify(state.doc, null, 2),
@@ -2340,6 +2668,7 @@ function init() {
       sync.revision = saved?.revision ?? null;
       sync.baseDoc = validateDocument(saved?.baseDoc).ok ? saved.baseDoc : null;
       sync.dirty = saved ? saved.dirty === true : true;
+      sync.dirtySource = sync.dirty ? (saved?.dirtySource === 'auto-accept' ? 'auto-accept' : 'human') : null;
     }
   } catch {}
   updateUndoUI();

@@ -274,7 +274,7 @@ if (SERVE_MODE) {
       method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.token},
       body:JSON.stringify({name,args}),signal:AbortSignal.timeout(10000)
     });
-    const result=await response.json();
+    const raw=await response.text();let result;try{result=JSON.parse(raw);}catch{throw new Error('Bridge returned HTTP '+response.status+': '+raw.slice(0,120));}
     if (!response.ok) throw new Error(result.error || 'Shared bridge request failed');
     return result.text;
   }

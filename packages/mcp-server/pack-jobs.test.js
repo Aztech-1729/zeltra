@@ -17,3 +17,11 @@ test('asset jobs validate target, never invoke shell and track install/cancellat
   assert.equal(job.snapshot().status,'completed');assert.equal(job.snapshot().completed,2);
   job.start('lucide');assert.equal(job.cancel().status,'cancelled');
 });
+
+test('asset jobs recover cleanly from synchronous launch failure',()=>{
+  const job=createPackJobs({cli:'/local/zeltra.js',targets:['lucide'],launch:()=>{throw Error('spawn ENOENT');}});
+  assert.throws(()=>job.start('lucide'),/ENOENT/);
+  assert.equal(job.snapshot().status,'failed');
+  assert.match(job.snapshot().logs[0],/ENOENT/);
+  assert.equal(job.cancel().status,'failed');
+});

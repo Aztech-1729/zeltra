@@ -38,11 +38,11 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
     if([...packFilter.options].some(o=>o.value===old))packFilter.value=old;
   }
   setPackOptions();
-  async function request(path,signal,init={}){
+  async function request(path,signal,init={},retried=false){
     if(!['127.0.0.1','localhost'].includes(location.hostname)||location.protocol!=='http:')throw Error('Offline');
     if(!remoteToken){const r=await fetch('/api/session',{signal,cache:'no-store'});if(!r.ok)throw Error('Offline');remoteToken=(await r.json()).token;}
     const r=await fetch(path,{...init,headers:{...init.headers,Authorization:'Bearer '+remoteToken},signal,cache:'no-store'});
-    if(r.status===401){remoteToken=null;throw Error('Session changed');}
+    if(r.status===401){remoteToken=null;if(!retried)return request(path,signal,init,true);throw Error('Session changed');}
     if(!r.ok){let msg='Catalog unavailable';try{msg=(await r.json()).error||msg;}catch{}throw Error(msg);}return r.json();
   }
   const copy=async command=>{try{await navigator.clipboard.writeText(command);toast('Copied local install command');}catch{toast(command);}};

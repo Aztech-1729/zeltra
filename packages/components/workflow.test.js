@@ -38,6 +38,28 @@ test('exported markdown checklist records completed tasks and evidence safely',(
  const md=projectPlanMarkdown(projectPlans(d,'release'));assert.match(md,/- \[x\] \*\*Implement API\*\*/);assert.match(md,/- \[ \] \*\*Implement UI\*\*/);assert.ok(md.includes('&lt;script&gt;checked&lt;/script&gt;'));assert.ok(!md.includes('<script>'));
 });
 
+test('projectPlanMarkdown preserves readable punctuation while escaping HTML and markdown injection',()=>{
+ const richSpec={
+  planId:'readable',
+  title:'Auth & Sessions (v1) #42',
+  description:'Verify api_key! flows cleanly\n# injected-heading',
+  phases:[{id:'p1',title:'Build & Test (Core)',tasks:[{id:'t1',title:'Ship [link](javascript:alert(1)) & <img src=x>'}]}],
+ };
+ const d=createDocument({boardId:'md-board'}),p=compileProjectPlan(richSpec,d);
+ for(const n of p.nodes)proposeAddNode(d,n,{diffGroupId:p.planId});
+ resolveAllDiffs(d,'accept');
+ const md=projectPlanMarkdown(projectPlans(d,'readable'));
+ assert.ok(md.includes('# Auth & Sessions (v1) #42'));
+ assert.ok(!md.includes('&amp;'));
+ assert.ok(!md.includes('\\#'));
+ assert.ok(!md.includes('\\('));
+ assert.ok(!md.includes('\\)'));
+ assert.ok(md.includes('api_key!'));
+ assert.ok(!md.includes('\n# injected-heading'));
+ assert.ok(md.includes('\\[link\\](javascript:alert(1))'));
+ assert.ok(md.includes('&lt;img src=x&gt;'));
+});
+
 test('long phase titles never overlap adjacent phase columns',()=>{
  const longSpec={planId:'wide',title:'Wide Plan',phases:[
   {id:'p1',title:'Core Platform & Security Architecture',tasks:[{id:'t1',title:'Task One'}]},

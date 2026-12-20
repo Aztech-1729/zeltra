@@ -29,7 +29,7 @@ export function inspectDiagram(nodes,edges,{maxIssues=100}={}){
   const issues=[],map=new Map(),ids=new Set(),add=(type,data)=>{if(issues.length<maxIssues)issues.push({type,...data});};
   for(const n of nodes){if(ids.has(n.id))add('duplicate-id',{id:n.id});ids.add(n.id);map.set(n.id,n);if(![n.x,n.y,n.w,n.h].every(Number.isFinite)||n.w<=0||n.h<=0)add('invalid-geometry',{id:n.id});}
   for(const e of edges){if(e.id&&ids.has(e.id))add('duplicate-id',{id:e.id});if(e.id)ids.add(e.id);if(!map.has(e.from)||!map.has(e.to))add('dangling-edge',{id:e.id,from:e.from,to:e.to});}
-  const boxes=nodes.filter(n=>n.kind!=='frame'&&n.diff?.state!=='deleted'&&[n.x,n.y,n.w,n.h].every(Number.isFinite)).sort((a,b)=>a.x-b.x);
+  const boxes=nodes.filter(n=>n.kind!=='frame'&&n.diff?.state!=='deleted'&&[n.x,n.y,n.w,n.h].every(Number.isFinite)&&n.w>0&&n.h>0).sort((a,b)=>a.x-b.x);
   for(let i=0;i<boxes.length&&issues.length<maxIssues;i++){const a=boxes[i];for(let j=i+1;j<boxes.length&&boxes[j].x<a.x+a.w&&issues.length<maxIssues;j++){const b=boxes[j];if(a.y<b.y+b.h&&b.y<a.y+a.h)add('overlap',{nodes:[a.id,b.id]});}}
   return {ok:issues.length===0,issues,truncated:issues.length>=maxIssues};
 }

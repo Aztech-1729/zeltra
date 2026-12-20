@@ -23,6 +23,7 @@ export function createWorkspaceView(workflow,engine){
     if(args.view!==undefined&&!['plan','board'].includes(args.view))throw Error('Invalid workspace view');
     if(args.theme!==undefined&&!['light','dark'].includes(args.theme))throw Error('Invalid theme');
     if(args.openBrowser!==undefined&&typeof args.openBrowser!=='boolean')throw Error('Invalid openBrowser');
+    if(args.forceNewWindow!==undefined&&typeof args.forceNewWindow!=='boolean')throw Error('Invalid forceNewWindow');
     const doc=state.doc,plans=workflow.projectPlans(doc),plan=args.planId!==undefined?workflow.projectPlans(doc,args.planId):plans.length?workflow.projectPlans(doc,plans[0].id):null;
     const view=args.view||(plan?'plan':'board'),theme=args.theme||'light';
     const params=new URLSearchParams();if(plan)params.set('planId',plan.id);

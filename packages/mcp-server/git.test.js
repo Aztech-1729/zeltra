@@ -45,5 +45,24 @@ test('architecture synchronization is namespace scoped, non-destructive and incr
     applied.edges.push(schema.createEdge({id:'manual-edge',from:'manual',to:removed.id}));
     source.nodes=source.nodes.filter(n=>n.id!=='db');source.edges=[];
     assert.throws(()=>buildArchitectureProposal(applied,source,cwd),/manual connector/);
+    const withNaN=schema.createDocument({nodes:[{id:'manual',x:0,y:0,label:'Human notes'},{id:'bad',x:NaN,y:0,w:100,h:50,label:'Bad'}]});
+    const safe=buildArchitectureProposal(withNaN,schema.createDocument({nodes:[{id:'svc',x:0,y:0,label:'Svc'}]}),cwd);
+    assert.ok(Number.isFinite(safe.proposal.addNodes[0].x));
+  }finally{fs.rmSync(cwd,{recursive:true,force:true});}
+});
+
+test('repositoryArchitecture resolves ESM .js->.ts imports and skips binary files',()=>{
+  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-ts-arch-'));
+  const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+  try{
+    git('init');git('config','user.name','Zeltra Test');git('config','user.email','test@example.invalid');
+    fs.mkdirSync(path.join(cwd,'app'));fs.mkdirSync(path.join(cwd,'lib'));
+    fs.writeFileSync(path.join(cwd,'app','entry.ts'),"import '../lib/helper.js';\n");
+    fs.writeFileSync(path.join(cwd,'lib','helper.ts'),'export const ok = true;\n');
+    fs.writeFileSync(path.join(cwd,'lib','bin.js'),Buffer.from("import '../app/entry.ts';\0binary"));
+    git('add','.');git('commit','-m','ts');
+    const graph=repositoryArchitecture(cwd,schema);
+    assert.equal(graph.edges.length,1);
+    assert.equal(graph.edges[0].label,'1 local imports');
   }finally{fs.rmSync(cwd,{recursive:true,force:true});}
 });

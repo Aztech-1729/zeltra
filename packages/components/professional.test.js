@@ -65,3 +65,24 @@ test('backgroundless headings adapt to dark canvas even when style.theme is ligh
   assert.equal(lightPal.dark,false);
   assert.notEqual(darkPal.ink,lightPal.ink);
 });
+
+test('SVG export clips presentation stripe inside rounded card corners and renders edge pills and dark cylinders',()=>{
+  const card=professionalNode({id:'card_clip',title:'API Gateway',body:'Routes HTTPS traffic',role:'service',w:300},{theme:'auto'});
+  const db={id:'db_cyl',kind:'cylinder',x:400,y:0,w:180,h:100,label:'PostgreSQL',style:{fill:'#e8f6ee',stroke:'#17835c',strokeWidth:2}};
+  const note={id:'st_note',kind:'sticky',x:400,y:140,w:160,h:100,label:'Keep sticky yellow',style:{fill:'transparent'}};
+  const fr={id:'fr_lane',kind:'frame',x:-20,y:-40,w:640,h:320,label:'Core Lane',style:{fill:'transparent',stroke:'#64748b'}};
+  const doc=createDocument({nodes:[fr,{...card,x:0,y:0},db,note],edges:[{id:'e1',from:'card_clip',to:'db_cyl',label:'SQL',routing:'straight'}]});
+  const darkSvg=exportToSVG(doc,{isDark:true,showDiff:false});
+  assert.match(darkSvg,/<clipPath id="zcp-[0-9a-f]+"><rect [^>]*rx="17" ry="17"\/><\/clipPath>/);
+  assert.match(darkSvg,/<g clip-path="url\(#zcp-[0-9a-f]+\)">/);
+  assert.ok(!darkSvg.includes('fill="#e8f6ee"'),'cylinder light fill should adapt in dark SVG');
+  assert.ok(darkSvg.includes('fill="#fef08a"'),'sticky should stay yellow');
+  assert.ok(darkSvg.includes('fill="#0c1220" fill-opacity="0.88"'),'edge label should have dark contrast pill');
+  assert.ok(darkSvg.includes('#a5b4fc'),'transparent frame label should use light indigo on dark SVG');
+  const lightSvg=exportToSVG(doc,{isDark:false,showDiff:false});
+  assert.ok(lightSvg.includes('fill="#e8f6ee"'),'cylinder keeps light fill in light SVG');
+  assert.ok(lightSvg.includes('fill="#fafaf9" fill-opacity="0.9"'),'edge label should have light contrast pill');
+  assert.doesNotThrow(()=>exportToSVG({},{showDiff:false}));
+  const darkDiamond=professionalNode({id:'dm_dark',kind:'diamond',label:'OK?'},{theme:'dark'});
+  assert.equal(darkDiamond.style.fill,'#182437');
+});
