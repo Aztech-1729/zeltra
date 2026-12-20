@@ -96,7 +96,7 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 | `search_components` | Search installed components by name, category, or pack. |
 | `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
 | `get_component` | Read a portable component snapshot, style, ports and provenance. |
-| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `list_component_packs` | Discover included compressed collections and custom packs. |
 | `propose_diagram` | Propose a complete graph or starter template for human review. |
 | `auto_layout` | Preview or propose layered layout changes. |
 | `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
@@ -123,7 +123,7 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 
 ## Universal Component Engine
 
-196 curated components, local SVG/JSON imports, optional version-pinned asset packs, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list`, `--assets install technology`, `--assets install ai`, or `--assets install all` to inspect and explicitly download eligible packs. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
+196 curated components, 590,479 compressed native icon entries, local SVG/JSON imports, 12 editable starter diagrams, native vector brand cards and layered graph layout. Use `search_components` and `resolve_components` before `propose_diagram`. Use `--assets list` to inspect included collections. No separate downloads are needed in the published package. The installed runtime requires no external dependencies; brand licensing and supported SVG restrictions apply. Stop older bridge owners before upgrading. See the [source documentation](https://github.com/Aztech-1729/zeltra) and bundled component licenses for scope.
 
 ## Connector review and local suggestions
 
@@ -133,4 +133,4 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.
 
 ## Native artwork distribution
-The next package includes pinned Iconify and Lobe artwork as automatic data dependencies. There is no manual pack installation. Search all compatible native assets by stable `pack:name` IDs; the index reports included and unsupported counts. Source installs use normal npm install. The full data set takes approximately 850 MB of disk space; original collection licenses apply. Use a normal package update to update built-in collections.
+The package includes a lossless seekable Brotli archive with 590,479 native icon entries across 296 collections. No raw Iconify/Lobe dependencies are installed at runtime, no manual pack installation is needed, and no full archive extraction is performed. Search by stable `pack:name` IDs. Build-only pinned artwork packages are required by contributors, not end users. Original artwork licenses apply; see the included `vendor/components/native-credits/` for attribution and license information. Update Zeltra to update its built-in catalog.
