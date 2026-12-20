@@ -354,6 +354,15 @@
     </section>
   </aside>
 
+  <!-- Floating Sync Conflict Resolution Bar -->
+  <div id="conflict-bar" class="conflict-bar glass hidden" role="alert" aria-label="Sync conflict resolution">
+    <span class="conflict-dot" aria-hidden="true"></span>
+    <span class="conflict-title">Sync conflict — local draft differs from live board</span>
+    <button type="button" id="btn-conflict-download" class="btn btn-ghost" style="height:28px;font-size:0.74rem;padding:0 10px;">Save Draft</button>
+    <button type="button" id="btn-conflict-push" class="btn btn-reject" style="height:28px;font-size:0.74rem;padding:0 10px;">Push Draft</button>
+    <button type="button" id="btn-conflict-load" class="btn btn-accept" style="height:28px;font-size:0.74rem;padding:0 10px;">Load Live Board</button>
+  </div>
+
   <!-- Floating Visual Diff Review Bar -->
   <div id="diff-bar" class="diff-bar glass" aria-label="Visual diff review">
     <span style="font-size:0.78rem; font-weight:700;">PR Review</span>
