@@ -204,7 +204,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     async start(){
       await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
       try{
-        session={service:MAGIC,port:server.address().port,token};
+        session={service:MAGIC,port:server.address().port,token,ownerPid:process.pid};
         store=createStore(stateFile||defaultFile(port),makeDocument,validate);
         return session;
       }catch(err){server.close();throw err;}

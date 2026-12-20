@@ -208,3 +208,7 @@ Import `.mmd`, `.mermaid`, `.excalidraw` and `.zeltra.json` using the board Menu
 ## VS Code extension preview
 
 See [extensions/vscode](extensions/vscode/README.md) for local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
+
+## Verification and protected branches
+
+`npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.

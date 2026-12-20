@@ -10,9 +10,13 @@ const clone=v=>v===undefined?undefined:structuredClone(v);
 export function mergeBoards(base,local,remote) {
   const conflicts=[];
   const reject=(path,reason)=>{conflicts.push({path,reason});return undefined;};
+  const normalized=[];
   for(const [name,doc] of [['base',base],['local',local],['remote',remote]]){
-    if(!validateDocument(doc).ok)return {ok:false,conflicts:[{path:name,reason:'invalid document'}]};
+    const checked=validateDocument(doc);
+    if(!checked.ok || !doc.boardId)return {ok:false,conflicts:[{path:name,reason:'invalid document'}]};
+    normalized.push(checked.document);
   }
+  [base,local,remote]=normalized;
   if(!base.boardId||base.boardId!==local.boardId||base.boardId!==remote.boardId)
     return {ok:false,conflicts:[{path:'boardId',reason:'different boards'}]};
   const sameItem=(b,l,r,p)=>{
@@ -53,5 +57,7 @@ export function mergeBoards(base,local,remote) {
   // Preserve the remote history; add the reconciled local changes as new events.
   // Local transient replay/cursor events are deliberately not spliced into it.
   recordBoardChanges(checked.document);
-  return {ok:true,document:checked.document,conflicts:[]};
+  const final=validateDocument(checked.document);
+  if(!final.ok)return {ok:false,conflicts:final.errors.map(reason=>({path:'history',reason}))};
+  return {ok:true,document:final.document,conflicts:[]};
 }

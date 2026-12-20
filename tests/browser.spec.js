@@ -1,0 +1,99 @@
+import {test,expect} from '@playwright/test';
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import {once} from 'node:events';
+
+test.describe.configure({mode:'serial'});
+let dir,port,proc,url;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function freePort(){
+  const s=net.createServer();await new Promise((r,j)=>s.listen(0,'127.0.0.1',r).once('error',j));
+  const p=s.address().port;await new Promise(r=>s.close(r));return p;
+}
+async function start(){
+  proc=spawn(process.execPath,['packages/mcp-server/bin/zeltra-mcp.js','--serve'],{env:{...process.env,ZELTRA_PORT:String(port),ZELTRA_STATE_FILE:path.join(dir,'board.json')},stdio:['ignore','pipe','pipe']});
+  let logs='';proc.stdout.on('data',b=>logs+=b);proc.stderr.on('data',b=>logs+=b);
+  for(let i=0;i<100;i++){
+    if(proc.exitCode!==null)throw Error('Bridge exited: '+logs);
+    try{if((await fetch(url+'/health',{signal:AbortSignal.timeout(500)})).ok)return;}catch{}
+    await sleep(100);
+  }
+  throw Error('Bridge startup timed out: '+logs);
+}
+async function stop(){
+  if(proc&&proc.exitCode===null&&proc.signalCode===null){
+    const done=once(proc,'exit');proc.kill();await done;
+  }
+}
+async function session(){return (await fetch(url+'/api/session')).json();}
+async function read(){
+  const s=await session();return (await (await fetch(url+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json()).doc;
+}
+async function tool(name,args){
+  const s=await session();
+  const r=await fetch(url+'/api/tool',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({name,args})});
+  return {status:r.status,body:await r.json()};
+}
+const live=async p=>expect(p.locator('#mcp-text')).toHaveText('MCP Live',{timeout:20000});
+const label=async(p,id)=>p.evaluate(id=>window.ZeltraAI.getBoard().nodes.find(n=>n.id===id)?.label,id);
+const edit=async(p,id,value)=>p.evaluate(({id,value})=>{const d=window.ZeltraAI.getBoard();d.nodes.find(n=>n.id===id).label=value;window.ZeltraAI.setBoard(d);},{id,value});
+
+test.beforeAll(async()=>{dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-browser-'));port=await freePort();url='http://127.0.0.1:'+port;await start();});
+test.afterAll(async()=>{await stop();if(dir)fs.rmSync(dir,{recursive:true,force:true});});
+test('browser and MCP synchronize; agent cannot approve its own change',async({browser})=>{
+  test.setTimeout(60000);
+  const c1=await browser.newContext(),c2=await browser.newContext();
+  try{
+    const p=await c1.newPage(),q=await c2.newPage();
+    const errors=[];p.on('pageerror',e=>errors.push(e.message));q.on('pageerror',e=>errors.push(e.message));
+    await p.goto(url);await q.goto(url);await live(p);await live(q);
+    await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'browser-test',title:'Browser test',nodes:[],edges:[],history:[],spatialPrompts:[]}));
+    await expect.poll(async()=>(await read()).boardId).toBe('browser-test');
+    await expect.poll(async()=>q.evaluate(()=>window.ZeltraAI.getBoard().boardId)).toBe('browser-test');
+    const result=await tool('propose_diagram_diff',{addNodes:[{id:'agent_node',label:'Agent proposal',x:0,y:0}]});
+    expect(result.status).toBe(200);
+    await expect.poll(()=>label(p,'agent_node')).toBe('Agent proposal');
+    await expect.poll(()=>label(q,'agent_node')).toBe('Agent proposal');
+    expect((await tool('resolve_diff',{targetId:'agent_node',decision:'accept'})).status).toBe(403);
+    await p.locator('#btn-accept-all').click();
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='agent_node')?.diff.state).toBe('committed');
+    await expect.poll(()=>q.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='agent_node')?.diff.state)).toBe('committed');
+    expect(errors).toEqual([]);
+  }finally{await c1.close();await c2.close();}
+});
+test('restart preserves board; nonoverlapping offline edits merge; same-field conflicts preserve draft',async({browser})=>{
+  test.setTimeout(120000);
+  const c1=await browser.newContext(),c2=await browser.newContext();
+  try{
+    const p=await c1.newPage(),q=await c2.newPage();
+    await p.goto(url);await q.goto(url);await live(p);await live(q);
+    await p.evaluate(()=>{const d=window.ZeltraAI.getBoard();d.nodes.push({...structuredClone(d.nodes[0]),id:'other_node',label:'Other'});window.ZeltraAI.setBoard(d);});
+    await expect.poll(async()=>(await read()).nodes.some(n=>n.id==='other_node')).toBe(true);
+    await expect.poll(()=>label(q,'other_node')).toBe('Other');
+    await live(p);
+    await c1.setOffline(true);await stop();await start();
+    await expect.poll(async()=>(await read()).boardId).toBe('browser-test');
+    await live(q);await expect(p.locator('#mcp-text')).not.toHaveText('MCP Live');
+    await edit(p,'agent_node','Offline edit');await edit(q,'other_node','Shared edit');
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='other_node').label).toBe('Shared edit');
+    await c1.setOffline(false);
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='agent_node').label,{timeout:30000}).toBe('Offline edit');
+    await expect.poll(()=>label(q,'agent_node')).toBe('Offline edit');await live(p);
+    await c1.setOffline(true);await stop();await start();await live(q);
+    await expect(p.locator('#mcp-text')).not.toHaveText('MCP Live');
+    await edit(p,'agent_node','Local conflicting label');await edit(q,'agent_node','Shared conflicting label');
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='agent_node').label).toBe('Shared conflicting label');
+    await c1.setOffline(false);
+    await expect(p.locator('#mcp-text')).toHaveText('Sync conflict',{timeout:30000});
+    expect(await label(p,'agent_node')).toBe('Local conflicting label');
+    expect((await read()).nodes.find(n=>n.id==='agent_node').label).toBe('Shared conflicting label');
+    // Confirm the recovery action as a real UI click, rather than changing state.
+    p.once('dialog',d=>d.accept());
+    await p.locator('button[commandfor="main-menu"]').click();
+    await p.locator('#menu-use-shared').click();
+    await live(p);expect(await label(p,'agent_node')).toBe('Shared conflicting label');
+  }finally{await c1.close();await c2.close();}
+});
