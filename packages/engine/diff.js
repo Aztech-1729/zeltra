@@ -1,6 +1,6 @@
 // @zeltra/engine — Pure state diff resolver & append-only Flight Recorder replay engine
 
-import { createDiffMeta, createEdge, createNode } from '../schema/index.js';
+import { createDiffMeta, createEdge, createNode, validateDocument } from '../schema/index.js';
 
 export function countDiffStats(doc) {
   let added = 0, modified = 0, deleted = 0;
@@ -77,6 +77,7 @@ export function resolveItemDiff(doc, targetId, decision) {
         doc[key].splice(idx, 1);
       } else if (dState === 'modified' && item.diff?.previous) {
         Object.assign(item, structuredClone(item.diff.previous));
+        if(kind==='edge')for(const k of ['fromPort','toPort','arrowStart','arrowEnd'])if(item[k]===null)delete item[k];
         item.diff = createDiffMeta({ state: 'committed' });
       } else if (dState === 'deleted') {
         if (item.diff.previous) Object.assign(item, structuredClone(item.diff.previous));
@@ -210,6 +211,45 @@ export function proposeAddEdge(doc, partial, { agentId = 'agt_arch', reason = ''
     cursorPath,
     patch: { kind: 'edge', before: null, after: structuredClone(edge) },
   });
+  return edge;
+}
+
+
+// Connector changes use the same review/replay transaction as nodes.
+// Endpoint changes deliberately require a delete + add proposal: a pending
+// rewire would otherwise introduce dependencies on deleted rollback endpoints.
+export function proposeEditEdge(doc,id,updates,{agentId='agt_arch',reason='',diffGroupId=null}={}){
+  const edge=doc.edges.find(e=>e.id===id);
+  if(!edge)throw Error('Unknown connector: '+id);
+  if(edge.diff?.state!=='committed')throw Error('Review pending connector before editing');
+  const fields=new Set(['label','routing','fromPort','toPort','arrowStart','arrowEnd','style']);
+  if(!updates||typeof updates!=='object'||Array.isArray(updates)||!Object.keys(updates).length||Object.keys(updates).some(k=>!fields.has(k)))throw Error('Invalid connector edit fields; rewire using delete and add');
+  const before=structuredClone(edge),next=structuredClone(edge);
+  const previous={};
+  for(const [k,v] of Object.entries(updates)){
+    // JSON preserves null as an explicit reset of optional defaults.
+    previous[k]=before[k]===undefined?null:structuredClone(before[k]);
+    if(k==='style'){
+      if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid connector style');
+      next.style={...next.style,...v};
+    }else if(v===null&&['fromPort','toPort','arrowStart','arrowEnd'].includes(k))delete next[k];
+    else next[k]=structuredClone(v);
+  }
+  next.diff=createDiffMeta({state:'modified',proposedBy:agentId,reason,diffGroupId,previous});
+  const check=validateDocument({...doc,edges:doc.edges.map(e=>e.id===id?next:e)});
+  if(!check.ok)throw Error(check.errors.slice(0,3).join('; '));
+  Object.assign(edge,next);
+  for(const k of ['fromPort','toPort','arrowStart','arrowEnd'])if(!Object.hasOwn(next,k))delete edge[k];
+  appendHistory(doc,{agentId,action:'propose_edit',targetId:id,reason,patch:{kind:'edge',before,after:structuredClone(edge)}});
+  return edge;
+}
+export function proposeDeleteEdge(doc,id,{agentId='agt_arch',reason='',diffGroupId=null}={}){
+  const edge=doc.edges.find(e=>e.id===id);
+  if(!edge)throw Error('Unknown connector: '+id);
+  if(edge.diff?.state!=='committed')throw Error('Review pending connector before deleting');
+  const before=structuredClone(edge);
+  edge.diff=createDiffMeta({state:'deleted',proposedBy:agentId,reason,diffGroupId,previous:null});
+  appendHistory(doc,{agentId,action:'propose_delete',targetId:id,reason,patch:{kind:'edge',before,after:structuredClone(edge)}});
   return edge;
 }
 
