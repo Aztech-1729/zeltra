@@ -1,0 +1,10 @@
+{
+  "name": "zeltra-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "zeltra-mcp": "./bin/zeltra-mcp.js"
+  },
+  "license": "MIT",
+  "description": "Zero-key local MCP server & live WebSocket bridge for Zeltra AI Whiteboard."
+}

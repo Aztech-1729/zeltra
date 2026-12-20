@@ -1,0 +1,23 @@
+{
+  "name": "zeltra-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zeltra — Open-source Git + Live Multi-Agent Whiteboard built from scratch for humans and AI agents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aztech-1729/zeltra.git"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "node packages/mcp-server/bin/zeltra-mcp.js --serve",
+    "mcp": "node packages/mcp-server/bin/zeltra-mcp.js",
+    "test": "node --test packages/schema/test.js packages/engine/test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

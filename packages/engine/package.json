@@ -1,0 +1,8 @@
+{
+  "name": "@zeltra/engine",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./index.js",
+  "license": "MIT",
+  "description": "From-scratch Zeltra Canvas 2D renderer, diff resolver, replay engine, and exporter."
+}

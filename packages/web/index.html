@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="Zeltra — Open-source Git + Live Multi-Agent Whiteboard built from scratch (.zeltra.json, Visual Diffs, Circle-to-Edit, Time-Travel Replay, Zero-Key MCP)." />
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('zeltra-color-scheme') ?? 'dark';
+    } catch {}
+  </script>
+  <title>Zeltra — Git + Live Multi-Agent Whiteboard</title>
+  <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="viewport" class="show-grid" data-tool="select">
+    <canvas id="board" aria-label="Zeltra infinite multi-agent whiteboard"></canvas>
+  </div>
+
+  <textarea id="inline-editor" hidden rows="2" aria-label="Edit label"></textarea>
+  <p id="sr-status" role="status" class="sr-only"></p>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Top Left: Menu + Brand -->
+  <div class="top-left">
+    <button type="button" class="btn btn-icon" commandfor="main-menu" command="toggle-popover" aria-label="Menu" title="Menu">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <button type="button" id="brand-btn" class="brand-btn glass" title="Reset view to PR #42 showcase">
+      <span class="logo-crop"><img src="assets/logo.jpg" alt="" /></span>
+      <span class="brand-name">Zeltra</span>
+      <span class="version-pill">v0.1</span>
+    </button>
+  </div>
+
+  <!-- Native Menu Popover -->
+  <div id="main-menu" popover>
+    <button type="button" class="menu-item" id="menu-load-demo">Load PR #42 Showcase</button>
+    <button type="button" class="menu-item" id="menu-new-blank">New Blank Board</button>
+    <div class="menu-sep"></div>
+    <button type="button" class="menu-item" id="menu-import">Import .zeltra.json…</button>
+    <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal">Export Board…</button>
+    <div class="menu-sep"></div>
+    <button type="button" class="menu-item" id="menu-toggle-grid">Toggle Dot Grid</button>
+    <button type="button" class="menu-item" id="menu-replay-live">Replay Agents Live</button>
+  </div>
+  <input type="file" id="import-input" accept=".json,.zeltra.json" hidden />
+
+  <!-- Top Center: Drawing Toolbar -->
+  <div class="top-center">
+    <div id="main-toolbar" class="toolbar glass" role="toolbar" focusgroup="toolbar wrap" aria-label="Drawing tools" aria-controls="board">
+      <button type="button" class="tool-btn" data-tool="select" aria-pressed="true" aria-label="Select" title="Select (V)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/></svg>
+        <span class="tool-key">V</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="hand" aria-pressed="false" aria-label="Pan" title="Hand / Pan (H)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20.6A4 4 0 0 0 9.8 22H16a4 4 0 0 0 4-4v-7a2 2 0 0 0-2-2z"/></svg>
+        <span class="tool-key">H</span>
+      </button>
+      <span class="tool-sep" role="separator" aria-orientation="vertical"></span>
+      <button type="button" class="tool-btn" data-tool="rectangle" aria-pressed="false" aria-label="Rectangle" title="Rectangle (R)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+        <span class="tool-key">R</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="diamond" aria-pressed="false" aria-label="Diamond" title="Diamond (D)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9 9-9z"/></svg>
+        <span class="tool-key">D</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="ellipse" aria-pressed="false" aria-label="Ellipse" title="Ellipse (O)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7"/></svg>
+        <span class="tool-key">O</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="cylinder" aria-pressed="false" aria-label="Database cylinder" title="Database (B)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/></svg>
+        <span class="tool-key">B</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="sticky" aria-pressed="false" aria-label="Sticky note" title="Sticky Note (N)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v11l-5 5H4V4z"/><path d="M15 20v-5h5"/></svg>
+        <span class="tool-key">N</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="edge" aria-pressed="false" aria-label="Connect edge" title="Connect Nodes (A)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19L19 5M11 5h8v8"/></svg>
+        <span class="tool-key">A</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="text" aria-pressed="false" aria-label="Text" title="Text (T)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
+        <span class="tool-key">T</span>
+      </button>
+      <span class="tool-sep" role="separator" aria-orientation="vertical"></span>
+      <button type="button" class="tool-btn lasso" data-tool="circle-edit" aria-pressed="false" aria-label="Circle-to-Edit AI lasso" title="Circle-to-Edit AI Prompt (C)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><path d="M12 8v4l2.5 2"/></svg>
+        <span class="tool-key">C</span>
+      </button>
+      <button type="button" class="tool-btn" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 20H7L3 16a1.5 1.5 0 0 1 0-2.1l10-10a1.5 1.5 0 0 1 2.1 0l5.9 5.9a1.5 1.5 0 0 1 0 2.1L13 20"/></svg>
+        <span class="tool-key">E</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Right: Live Agents + Export + Theme -->
+  <div class="top-right">
+    <button type="button" id="drawer-toggle" class="agents-pill" aria-expanded="false" aria-controls="side-drawer">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span>3 AI Agents Live</span>
+    </button>
+    <button type="button" class="btn" commandfor="export-dialog" command="show-modal">Export</button>
+    <button type="button" id="theme-toggle" class="btn btn-icon theme-toggle">
+      <span class="icon-to-dark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
+      <span class="icon-to-light" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></span>
+      <span class="sr-only label-to-dark">Switch to dark theme</span>
+      <span class="sr-only label-to-light">Switch to light theme</span>
+    </button>
+  </div>
+
+  <!-- Floating Visual Diff Review Bar -->
+  <div id="diff-bar" class="diff-bar glass" aria-label="Visual diff review">
+    <span style="font-size:0.78rem; font-weight:700;">PR Review</span>
+    <div class="diff-stats">
+      <span class="stat-chip stat-added"><i></i><span id="stat-added">0</span></span>
+      <span class="stat-chip stat-mod"><i></i><span id="stat-mod">0</span></span>
+      <span class="stat-chip stat-del"><i></i><span id="stat-del">0</span></span>
+    </div>
+    <button type="button" id="btn-reject-all" class="btn btn-reject" style="height:28px;font-size:0.74rem;padding:0 10px;">Reject All</button>
+    <button type="button" id="btn-accept-all" class="btn btn-accept" style="height:28px;font-size:0.74rem;padding:0 10px;">Accept All</button>
+  </div>
+
+  <!-- Floating Per-Change Review Popover -->
+  <div id="review-card" class="review-card hidden" role="region" aria-label="Review selected diff">
+    <div class="review-card-head">
+      <span id="review-agent">Architect</span>
+      <span id="review-badge" class="review-badge added">+ ADDED</span>
+    </div>
+    <p id="review-reason" class="review-reason"></p>
+    <div class="review-actions">
+      <button type="button" id="review-reject" class="btn btn-reject">Reject</button>
+      <button type="button" id="review-accept" class="btn btn-accept">Accept</button>
+    </div>
+  </div>
+
+  <!-- Right Floating Drawer: Agent Replay & Reasoning / Diffs / JSON & MCP -->
+  <aside id="side-drawer" class="side-drawer glass hidden" aria-label="Agent Replay and Reasoning">
+    <div class="drawer-head">
+      <span>Agent Replay & Reasoning</span>
+      <button type="button" id="drawer-close" class="btn btn-icon" style="width:28px;height:28px;" aria-label="Close panel">✕</button>
+    </div>
+    <div class="drawer-tabs" role="tablist">
+      <button type="button" class="tab-btn" role="tab" data-tab="replay" aria-selected="true">Replay</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="diffs" aria-selected="false">Diffs</button>
+      <button type="button" class="tab-btn" role="tab" data-tab="json" aria-selected="false">.zeltra.json</button>
+    </div>
+    <div class="drawer-body">
+      <div class="tab-panel" data-panel="replay" id="replay-list"></div>
+      <div class="tab-panel hidden" data-panel="diffs" id="diff-list"></div>
+      <div class="tab-panel hidden" data-panel="json">
+        <p style="margin:0;font-size:0.76rem;color:var(--text-muted);">
+          Paste any <code>.zeltra.json</code> from an AI agent or connect <code>npx zeltra-mcp</code> via WebSocket.
+        </p>
+        <textarea id="json-input" class="json-area" spellcheck="false" aria-label="Zeltra JSON document"></textarea>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btn-apply-json" class="btn btn-primary" style="flex:1;height:32px;font-size:0.76rem;">Apply JSON</button>
+          <button type="button" id="btn-copy-json" class="btn" style="height:32px;font-size:0.76rem;">Copy</button>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" id="btn-replay-play" class="btn btn-primary">Play Live Replay</button>
+      <button type="button" id="btn-record-webm" class="btn">Export Video</button>
+    </div>
+  </aside>
+
+  <!-- Bottom Left: Zoom & Delete -->
+  <div class="bottom-left">
+    <div class="mini-bar glass">
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-val">100%</button>
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-fit" title="Fit board">⤢</button>
+    </div>
+  </div>
+
+  <!-- Bottom Center: Time-Travel Flight Recorder Scrubber -->
+  <div class="timeline-bar glass" aria-label="Time-travel replay timeline">
+    <button type="button" id="tl-play" class="btn btn-primary btn-icon" style="width:30px;height:30px;border-radius:8px;" aria-label="Play replay">▶</button>
+    <input type="range" id="tl-scrubber" min="0" max="12" value="12" aria-label="Replay step scrubber" />
+    <span id="tl-meta" class="timeline-meta">Step 12 / 12</span>
+    <button type="button" id="tl-speed" class="speed-btn" title="Playback speed">1x</button>
+  </div>
+
+  <!-- Bottom Right: MCP Bridge Status -->
+  <div class="bottom-right">
+    <div class="mcp-badge glass" title="Local MCP WebSocket bridge (ws://127.0.0.1:4477)">
+      <span id="mcp-dot" class="mcp-dot"></span>
+      <span id="mcp-text" class="mcp-text">Local Mode</span>
+    </div>
+  </div>
+
+  <!-- Circle-to-Edit Instruction Dialog -->
+  <dialog id="circle-dialog" closedby="any" aria-labelledby="circle-title">
+    <div class="dialog-head">
+      <h2 id="circle-title">Circle-to-Edit Prompt</h2>
+      <button type="button" class="btn btn-icon" commandfor="circle-dialog" command="close" aria-label="Close">✕</button>
+    </div>
+    <p id="circle-targets" style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted);"></p>
+    <form id="circle-form">
+      <label class="sr-only" for="circle-input">Instruction for AI agent</label>
+      <input id="circle-input" class="text-input" type="text" placeholder="e.g. Split into read replica + cache" value="Split into read replica + Redis cache" required />
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" commandfor="circle-dialog" command="close">Cancel</button>
+        <button type="submit" class="btn btn-primary">Propose Diff</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Export Dialog -->
+  <dialog id="export-dialog" closedby="any" aria-labelledby="export-title">
+    <div class="dialog-head">
+      <h2 id="export-title">Export Zeltra Board</h2>
+      <button type="button" class="btn btn-icon" commandfor="export-dialog" command="close" aria-label="Close">✕</button>
+    </div>
+    <p style="margin:0 0 14px;font-size:0.84rem;color:var(--text-muted);">
+      Save your structured <code>.zeltra.json</code>, crisp vector SVG, 2× PNG, or replay video.
+    </p>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+      <button type="button" id="exp-json" class="btn btn-primary">.zeltra.json</button>
+      <button type="button" id="exp-png" class="btn">PNG (2× HD)</button>
+      <button type="button" id="exp-svg" class="btn">Vector SVG</button>
+      <button type="button" id="exp-webm" class="btn">Replay Video</button>
+    </div>
+  </dialog>
+</body>
+</html>
