@@ -11,7 +11,18 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkgRoot = path.resolve(__dirname, '..');
+const vendorRoot = path.join(pkgRoot, 'vendor');
+const isBundled = fs.existsSync(path.join(vendorRoot, 'engine/index.js'));
+const PACKAGES_ROOT = isBundled ? vendorRoot : path.resolve(pkgRoot, '..');
+const PORT = process.env.ZELTRA_PORT !== undefined ? Number(process.env.ZELTRA_PORT) : 4477;
+const SERVE_MODE = process.argv.includes('--serve');
+
+const engineMod = await import(
+  isBundled ? '../vendor/engine/index.js' : '../../engine/index.js'
+);
+const {
   buildShowcaseDocument,
   exportToSVG,
   proposeAddEdge,
@@ -20,12 +31,7 @@ import {
   proposeEditNode,
   resolveAllDiffs,
   resolveItemDiff,
-} from '../../engine/index.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '../../..');
-const PORT = Number(process.env.ZELTRA_PORT || 4477);
-const SERVE_MODE = process.argv.includes('--serve');
+} = engineMod;
 
 let doc = buildShowcaseDocument();
 const wsClients = new Set();
@@ -110,17 +116,17 @@ function startBridgeServer() {
 
     let filePath;
     if (cleanUrl === '/' || cleanUrl === '/index.html') {
-      filePath = path.join(REPO_ROOT, 'packages/web/index.html');
+      filePath = path.join(PACKAGES_ROOT, 'web/index.html');
     } else if (cleanUrl.startsWith('/packages/')) {
-      filePath = path.join(REPO_ROOT, cleanUrl);
+      filePath = path.join(PACKAGES_ROOT, cleanUrl.replace(/^\/packages\//, ''));
     } else if (cleanUrl.startsWith('/schema/') || cleanUrl.startsWith('/engine/')) {
-      filePath = path.join(REPO_ROOT, 'packages', cleanUrl);
+      filePath = path.join(PACKAGES_ROOT, cleanUrl);
     } else {
-      filePath = path.join(REPO_ROOT, 'packages/web', cleanUrl);
+      filePath = path.join(PACKAGES_ROOT, 'web', cleanUrl);
     }
 
     const resolved = path.resolve(filePath);
-    if (!resolved.startsWith(REPO_ROOT)) {
+    if (!resolved.startsWith(PACKAGES_ROOT)) {
       res.writeHead(403); return res.end('Forbidden');
     }
 
@@ -159,6 +165,13 @@ function startBridgeServer() {
           if (msg.type === 'spatial_prompt' && msg.prompt) {
             doc.spatialPrompts.push(msg.prompt);
             broadcast({ type: 'doc_update', doc });
+          } else if (msg.type === 'doc_update' && msg.doc) {
+            doc = msg.doc;
+            broadcast({ type: 'doc_update', doc });
+          } else if (msg.type === 'cursor_move') {
+            const ag = doc.agents.find((a) => a.id === msg.agentId);
+            if (ag) ag.cursor = { x: msg.x, y: msg.y, active: true };
+            broadcast(msg);
           }
         } catch {}
       }

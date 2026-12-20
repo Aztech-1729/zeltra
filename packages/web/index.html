@@ -49,6 +49,10 @@
     <div class="menu-sep"></div>
     <button type="button" class="menu-item" id="menu-toggle-grid">Toggle Dot Grid</button>
     <button type="button" class="menu-item" id="menu-replay-live">Replay Agents Live</button>
+    <div class="menu-sep"></div>
+    <button type="button" class="menu-item" data-choreo="microservices">Choreo: Microservices</button>
+    <button type="button" class="menu-item" data-choreo="ai-pipeline">Choreo: AI Pipeline</button>
+    <button type="button" class="menu-item" data-choreo="pr-sprint">Choreo: PR #42 Sprint</button>
   </div>
   <input type="file" id="import-input" accept=".json,.zeltra.json" hidden />
 
@@ -156,7 +160,17 @@
       <button type="button" class="tab-btn" role="tab" data-tab="json" aria-selected="false">.zeltra.json</button>
     </div>
     <div class="drawer-body">
-      <div class="tab-panel" data-panel="replay" id="replay-list"></div>
+      <div class="tab-panel" data-panel="replay">
+        <div style="display:grid;gap:6px;margin-bottom:4px;">
+          <span style="font-size:0.7rem;font-weight:700;color:var(--text-soft);text-transform:uppercase;letter-spacing:0.05em;">Live Multi-Agent Choreography</span>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">
+            <button type="button" class="btn" data-choreo="microservices" style="height:28px;font-size:0.68rem;padding:0 4px;">Microservices</button>
+            <button type="button" class="btn" data-choreo="ai-pipeline" style="height:28px;font-size:0.68rem;padding:0 4px;">AI Pipeline</button>
+            <button type="button" class="btn" data-choreo="pr-sprint" style="height:28px;font-size:0.68rem;padding:0 4px;">PR #42</button>
+          </div>
+        </div>
+        <div id="replay-list" style="display:grid;gap:8px;"></div>
+      </div>
       <div class="tab-panel hidden" data-panel="diffs" id="diff-list"></div>
       <div class="tab-panel hidden" data-panel="json">
         <p style="margin:0;font-size:0.76rem;color:var(--text-muted);">

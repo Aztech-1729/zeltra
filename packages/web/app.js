@@ -2,6 +2,7 @@ import { createDocument, createEdge, createNode, validateDocument } from '../sch
 import {
   buildStateAtStep,
   buildShowcaseDocument,
+  CHOREOGRAPHIES,
   countDiffStats,
   exportToPNG,
   exportToSVG,
@@ -846,6 +847,107 @@ function connectMCP() {
   } catch {}
 }
 
+// Parallel Live Multi-Agent Choreography runner (3 cursors gliding simultaneously!)
+let choreoRAF = null;
+function runChoreography(name = 'microservices') {
+  const entry = CHOREOGRAPHIES[name];
+  if (!entry) return;
+  stopReplay();
+  cancelAnimationFrame(choreoRAF);
+  hideReviewCard();
+  hideMenu();
+
+  if (name === 'pr-sprint') {
+    state.doc = buildShowcaseDocument();
+    state.replayStep = 0;
+    fitBoard();
+    updateUI();
+    startReplay();
+    toast('Playing PR #42 Diff Sprint!');
+    return;
+  }
+
+  const choreo = entry.fn();
+  state.doc = structuredClone(choreo.baseDoc);
+  state.trails.clear();
+  state.replayStep = null;
+
+  // Pre-compute board bounds so camera frames the entire upcoming architecture smoothly!
+  const previewDoc = structuredClone(choreo.baseDoc);
+  for (const ev of choreo.events) {
+    if (ev.action === 'add_node') previewDoc.nodes.push(ev.target);
+    else if (ev.action === 'add_edge') previewDoc.edges.push(ev.target);
+  }
+  const b = getDocumentBounds(previewDoc, 72);
+  const rightPad = sideDrawer.classList.contains('hidden') ? 40 : 350;
+  const zoom = Math.max(0.38, Math.min(1.12, Math.min((innerWidth - rightPad - 40) / b.w, (innerHeight - 200) / b.h)));
+  state.camera = { x: b.x + b.w / 2 - (-(rightPad - 40) / 2) / zoom, y: b.y + b.h / 2 - 10 / zoom, zoom };
+  document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
+
+  const speedFactor = state.speed === 0 ? 100 : state.speed === 3 ? 2.4 : 1;
+  const started = new Set();
+  const completed = new Set();
+  const t0 = performance.now();
+  const endT = Math.max(...choreo.events.map((ev) => ev.t + 680));
+  toast(`Live Choreography: ${choreo.name}`);
+
+  function tick(now) {
+    const elapsed = (now - t0) * speedFactor;
+
+    choreo.events.forEach((ev, idx) => {
+      if (elapsed < ev.t) return;
+      const ag = state.doc.agents.find((a) => a.id === ev.agentId);
+      const localP = Math.min(1, (elapsed - ev.t) / 620);
+
+      if (ag && ev.cursorPath?.length && localP < 1) {
+        const pt = interpolateCursor(ev.cursorPath, localP);
+        if (pt) {
+          ag.cursor = { x: pt.x, y: pt.y, active: true };
+          const arr = state.trails.get(ag.id) || [];
+          arr.push({ x: pt.x, y: pt.y });
+          if (arr.length > 20) arr.shift();
+          state.trails.set(ag.id, arr);
+        }
+      }
+
+      if (!completed.has(idx) && localP >= 1) {
+        completed.add(idx);
+        started.add(idx);
+        if (ev.action === 'add_node') {
+          state.doc.nodes.push(structuredClone(ev.target));
+        } else if (ev.action === 'add_edge') {
+          state.doc.edges.push(structuredClone(ev.target));
+        }
+        state.doc.history.push({
+          step: state.doc.history.length + 1,
+          ts: Date.now(),
+          agentId: ev.agentId,
+          action: ev.action === 'add_edge' ? 'create_edge' : 'create_node',
+          targetId: ev.target.id,
+          cursorPath: ev.cursorPath,
+          reason: ev.reason,
+          patch: { kind: ev.action === 'add_edge' ? 'edge' : 'node', before: null, after: structuredClone(ev.target) },
+        });
+        updateUI();
+      }
+    });
+
+    requestRender();
+    if (elapsed < endT + 150) {
+      choreoRAF = requestAnimationFrame(tick);
+    } else {
+      save();
+      updateUI();
+      toast(`${choreo.name} complete!`);
+    }
+  }
+  choreoRAF = requestAnimationFrame(tick);
+}
+
+document.querySelectorAll('[data-choreo]').forEach((btn) => {
+  btn.addEventListener('click', () => runChoreography(btn.dataset.choreo));
+});
+
 // Public Browser Agent API (`window.ZeltraAI`)
 window.ZeltraAI = {
   version: '0.1.0',
@@ -864,6 +966,7 @@ window.ZeltraAI = {
   exportSVG: () => exportToSVG(state.doc, { isDark: isDark() }),
   exportPNG: () => exportToPNG(state.doc, { isDark: isDark() }),
   replay: () => { state.replayStep = 0; startReplay(); },
+  runChoreography,
 };
 
 // Bootstrap

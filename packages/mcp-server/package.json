@@ -5,6 +5,36 @@
   "bin": {
     "zeltra-mcp": "./bin/zeltra-mcp.js"
   },
+  "files": [
+    "bin/",
+    "vendor/",
+    "README.md"
+  ],
+  "scripts": {
+    "prepack": "node scripts/prepare-pack.js",
+    "postpack": "node -e \"import('node:fs').then(fs => fs.rmSync('vendor', { recursive: true, force: true }))\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aztech-1729/zeltra.git",
+    "directory": "packages/mcp-server"
+  },
+  "homepage": "https://github.com/Aztech-1729/zeltra#readme",
+  "bugs": {
+    "url": "https://github.com/Aztech-1729/zeltra/issues"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "whiteboard",
+    "diagrams",
+    "visual-diff",
+    "zeltra",
+    "model-context-protocol"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "license": "MIT",
-  "description": "Zero-key local MCP server & live WebSocket bridge for Zeltra AI Whiteboard."
+  "description": "Zero-dependency local MCP server & live WebSocket bridge for Zeltra AI Whiteboard."
 }

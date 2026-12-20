@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run schema & engine unit tests
+        run: npm test
+
+      - name: Verify MCP server stdio JSON-RPC handshake
+        run: |
+          node -e '
+            import { spawn } from "node:child_process";
+            const proc = spawn("node", ["packages/mcp-server/bin/zeltra-mcp.js"], { stdio: ["pipe", "pipe", "inherit"] });
+            let out = "";
+            proc.stdout.on("data", (d) => { out += d.toString(); });
+            proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n");
+            proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n");
+            proc.stdin.end();
+            proc.on("close", () => {
+              const lines = out.trim().split("\n").map((l) => JSON.parse(l));
+              const tools = lines.find((l) => l.id === 2)?.result?.tools || [];
+              if (tools.length !== 6) {
+                console.error("Expected 6 MCP tools, got", tools.length);
+                process.exit(1);
+              }
+              console.log("Verified MCP server:", tools.map((t) => t.name).join(", "));
+            });
+          '
+        env:
+          ZELTRA_PORT: "0"

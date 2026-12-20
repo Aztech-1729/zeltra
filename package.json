@@ -15,6 +15,8 @@
   "scripts": {
     "start": "node packages/mcp-server/bin/zeltra-mcp.js --serve",
     "mcp": "node packages/mcp-server/bin/zeltra-mcp.js",
+    "demo": "node scripts/live-agent-demo.js",
+    "pack:mcp": "npm pack --workspace=packages/mcp-server --dry-run",
     "test": "node --test packages/schema/test.js packages/engine/test.js"
   },
   "engines": {
