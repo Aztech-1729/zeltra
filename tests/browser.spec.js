@@ -227,13 +227,10 @@ test('connector review, contextual insertion and browser-authorized upstream pac
     const s=await session(),unauthorized=await fetch(url+'/api/asset-job',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'install',target:'lucide'})});
     expect(unauthorized.status).toBe(403);
     expect(await p.evaluate(()=>window.ZeltraAI.version)).toMatch(/^\d+\.\d+\.\d+/);
-    // Refit the same board with the library open, then select the API card
-    // with a real pointer at its expected center (1440x900 viewport).
     if(!await p.locator('#component-library').isVisible())await p.locator('[data-studio-view="components"]').click();
-    await p.locator('button[data-tool="select"]').click();
-    await p.evaluate(()=>window.ZeltraAI.setBoard(window.ZeltraAI.getBoard()));
-    await expect.poll(async()=>(await read()).edges.length).toBe(0);
-    await p.mouse.click(320,460);
+    // Exercise the accessible picker, independent of canvas dimensions.
+    await expect(p.locator('#component-suggestion-target option[value="api"]')).toHaveCount(1);
+    await p.locator('#component-suggestion-target').selectOption('api');
     const suggest=p.locator('[data-suggestion-id="core:queue"]');
     await expect(suggest).toBeVisible();
     await suggest.click();

@@ -308,7 +308,7 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 
 ## Studio hardening
 
-- Choose an existing component to see local, explainable architecture suggestions. Clicking Propose creates a normal reviewable node and connector; suggestions are not AI model output and are optional design ideas, not architectural requirements.
+- Choose an existing component on the canvas or from the suggestion panel's accessible element picker to see local, explainable architecture suggestions. Clicking Propose creates a normal reviewable node and connector; suggestions are not AI model output and are optional design ideas, not architectural requirements.
 - MCP `suggest_components` accepts `nodeId` for contextual suggestions. `propose_diagram_diff` accepts `editEdges: [{id,updates}]` and `deleteEdgeIds: [id]`. Supported connector edits: label, routing, ports, arrowheads and style; rewire via delete + add. Pending connectors cannot be changed until reviewed.
 - Elbow connectors use bounded obstacle-aware orthogonal routing, with shared Canvas/SVG/hit-test geometry. Dense or overlapping obstacles can force a fallback; the router is not an exhaustive graph optimizer.
 - Pack downloads run in a separate child process, one job at a time, only through the local browser UI after confirmation. CLI and MCP remain available; agents cannot start downloads. Content-addressed pack files protect a previous installation against partial writes; cancellation leaves completed collections installed. Older generations remain on disk until pack removal.

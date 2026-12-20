@@ -519,6 +519,7 @@ inspectorToggle?.addEventListener('click', () => {
 });
 
 function syncInspector() {
+  studio?.refreshSuggestions();
   const selNodes = getSelectedNodes();
   const selEdge = state.selectedEdgeId ? state.doc.edges.find((e) => e.id === state.selectedEdgeId) : null;
   edgeProps?.classList.toggle('hidden', !selEdge);
@@ -2249,7 +2250,20 @@ function applyStudioSuggestion(s){
   }catch(err){toast('Suggestion failed: '+err.message);}
 }
 
-studio=mountStudio({getSuggestions:()=>state.replayStep===null&&state.selectedIds.size===1?contextualSuggestions(state.doc,[...state.selectedIds][0]):[],applySuggestion:applyStudioSuggestion,insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
+studio=mountStudio({
+  getSuggestionTargets:()=>{
+    if(state.replayStep!==null)return {items:[],selected:''};
+    const selected=state.selectedIds.size===1?[...state.selectedIds][0]:'';
+    const nodes=state.doc.nodes.filter(n=>n.diff?.state==='committed'&&!n.locked&&!['frame','text','image','freehand','sticky'].includes(n.kind));
+    const items=nodes.slice(0,500);const active=nodes.find(n=>n.id===selected);
+    if(active&&!items.some(n=>n.id===active.id))items.unshift(active);
+    return {selected:active?selected:'',items:items.map(n=>({id:n.id,label:String(n.label||n.component?.name||n.id).slice(0,120)}))};
+  },
+  selectSuggestionTarget:id=>{
+    if(!canEdit())return;
+    state.selectedIds=new Set(id?[id]:[]);state.selectedEdgeId=null;hideReviewCard();syncInspector();requestRender();
+  },
+  getSuggestions:()=>state.replayStep===null&&state.selectedIds.size===1?contextualSuggestions(state.doc,[...state.selectedIds][0]):[],applySuggestion:applyStudioSuggestion,insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
   onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
   showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
 document.getElementById('menu-components').addEventListener('click',()=>{hideMenu();studio.open('components');});

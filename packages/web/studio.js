@@ -23,7 +23,7 @@ function importSVG(source,name){
   const c={id:'local:'+crypto.randomUUID(),name:name.slice(0,120)||'Custom icon',category:'Custom',source:'user-local',license:'User-provided; verify usage rights',revision:'local',pack:'local',kind:'rectangle',aliases:[name.slice(0,120)],icon:{body,left:v[0],top:v[1],width:v[2],height:v[3],color:'#475569'}};
   if(!validateComponent(c))throw Error('Invalid vector asset');return c;
 }
-export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,showAgents,showHistory,toast,getSuggestions=()=>[],applySuggestion=()=>{}}){
+export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,showAgents,showHistory,toast,getSuggestions=()=>[],applySuggestion=()=>{},getSuggestionTargets=()=>({items:[],selected:''}),selectSuggestionTarget=()=>{}}){
   const panel=$('component-library'),search=$('component-query'),categories=$('component-category'),packFilter=$('component-pack-filter'),results=$('component-results'),status=$('component-status'),pages=$('component-pages'),title=$('component-panel-title');
   let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
@@ -71,13 +71,27 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
   }
   jobCancel.addEventListener('click',async()=>{try{jobState=await request('/api/asset-job',undefined,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel'})});renderJob();pollJob();}catch(e){toast(e.message);}});
 
-  let suggestionKey='';
+  let suggestionKey='',targetKey='';
+  const target=$('component-suggestion-target');
+  target.addEventListener('change',()=>selectSuggestionTarget(target.value));
   function refreshSuggestions(){
     const list=$('component-suggestion-list'),section=$('component-suggestions');
-    const suggestions=getSuggestions();const key=JSON.stringify(suggestions);
-    section.hidden=tab!=='components'||!suggestions.length;
+    if(!opened||tab!=='components'){section.hidden=true;return;}
+    const {items,selected}=getSuggestionTargets();
+    section.hidden=!items.length;if(section.hidden)return;
+    const tk=JSON.stringify(items);
+    if(tk!==targetKey){
+      targetKey=tk;target.replaceChildren();const hint=el('option','','Choose a diagram element');hint.value='';target.append(hint);
+      for(const item of items){const option=el('option','',item.label);option.value=item.id;target.append(option);}
+    }
+    target.value=selected;
+    const suggestions=getSuggestions(),key=JSON.stringify([selected,suggestions]);
     if(key===suggestionKey)return;suggestionKey=key;list.replaceChildren();
-    for(const s of suggestions){const row=el('div','studio-suggestion'),text=el('div','suggestion-text');text.append(el('strong','',s.component.name),el('small','',s.reason));const b=el('button','btn suggestion-insert','Propose');b.type='button';b.dataset.suggestionId=s.component.id;b.addEventListener('click',()=>applySuggestion(s));row.append(text,b);list.append(row);}
+    if(!suggestions.length){list.append(el('small','suggestion-empty',selected?'No additional suggestions for this element.':'Select an element on the canvas or use the menu.'));return;}
+    for(const s of suggestions){
+      const row=el('div','studio-suggestion'),text=el('div','suggestion-text');text.append(el('strong','',s.component.name),el('small','',s.reason));
+      const b=el('button','btn suggestion-insert','Propose');b.type='button';b.dataset.suggestionId=s.component.id;b.addEventListener('click',()=>applySuggestion(s));row.append(text,b);list.append(row);
+    }
   }
   function setTab(value){
     tab=value;offset=0;search.value='';title.textContent=value==='templates'?'Template Library':value==='packs'?'Component Packs':'Component Library';
