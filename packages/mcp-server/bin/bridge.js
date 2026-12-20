@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
-const MAGIC='zeltra-bridge-v2';
+const MAGIC='zeltra-bridge-v3';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
@@ -95,7 +95,7 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
   let store,session;
   const rootReal=fs.realpathSync(root);
@@ -122,7 +122,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     const text=runTool(doc,name,args);
     if(name==='move_agent_cursor'){
       broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
-    }else if(name==='propose_diagram_diff'){
+    }else if(['propose_diagram_diff','propose_diagram'].includes(name)||(name==='auto_layout'&&args.apply===true)){
       store.replace(doc,current.revision,current.storeId);broadcast(snapshot());
     }
     return text;
@@ -144,6 +144,13 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         return json(res,200,session);
       }
       if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
+      if((url.pathname==='/api/components'||url.pathname==='/api/component-packs')&&req.method==='GET'){
+        if(!catalog)return json(res,404,{error:'Catalog unavailable'});
+        if(!authorized(req)&&!same(req.headers.authorization,'Bearer '+browserToken))return json(res,401,{error:'Unauthorized'});
+        if(url.pathname==='/api/component-packs')return json(res,200,catalog.packs());
+        const p=url.searchParams;
+        return json(res,200,catalog.search({query:p.get('q')||'',category:p.get('category')||'',pack:p.get('pack')||'',limit:Math.min(48,Number(p.get('limit'))||36),offset:Number(p.get('offset'))||0,includeIcons:true}));
+      }
       if(url.pathname==='/api/board'&&req.method==='GET'){
         if(!authorized(req))return json(res,401,{error:'Unauthorized'});
         return json(res,200,store.get());
@@ -155,9 +162,9 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }
       if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Method not allowed'});
       const clean=decodeURIComponent(url.pathname);
-      const relative=clean==='/'?'web/index.html':clean.startsWith('/packages/')?clean.slice(10):/^\/(engine|schema)\//.test(clean)?clean.slice(1):'web'+clean;
+      const relative=clean==='/'?'web/index.html':clean.startsWith('/packages/')?clean.slice(10):/^\/(engine|schema|components)\//.test(clean)?clean.slice(1):'web'+clean;
       const parts=relative.split('/');
-      if(!['web','engine','schema'].includes(parts[0])||parts.some(p=>!p||p==='..'||p.startsWith('.')||p.includes('\\')))return json(res,403,{error:'Forbidden path'});
+      if(!['web','engine','schema','components'].includes(parts[0])||parts.some(p=>!p||p==='..'||p.startsWith('.')||p.includes('\\')))return json(res,403,{error:'Forbidden path'});
       let real;
       try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
       const within=path.relative(rootReal,real);

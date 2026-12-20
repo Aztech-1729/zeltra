@@ -20,10 +20,15 @@ const SERVE_MODE = process.argv.includes('--serve');
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error('Invalid ZELTRA_PORT');
 const engineMod = await import(isBundled ? '../vendor/engine/index.js' : '../../engine/index.js');
 const schemaMod = await import(isBundled ? '../vendor/schema/index.js' : '../../schema/index.js');
+const registryMod=await import(isBundled?'../vendor/components/registry.js':'../../components/registry.js');
+const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
+const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
+const registry=registryMod.createRegistry();
 const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;
 
 // MCP Tool Definitions
 const TOOLS = [
+  ...componentMod.COMPONENT_TOOLS,
   {
     name: 'get_board',
     description: 'Read the full .zeltra.json document (nodes, edges, agents, pending diffs, spatialPrompts).',
@@ -89,6 +94,7 @@ const TOOLS = [
 ];
 
 function handleToolCall(doc, name, args = {}) {
+  if(componentMod.COMPONENT_TOOLS.some(t=>t.name===name))return componentMod.handleComponentTool(doc,name,args,registry,engineMod);
   if (name === 'get_board') {
     return JSON.stringify(doc, null, 2);
   }
@@ -114,8 +120,8 @@ function handleToolCall(doc, name, args = {}) {
       reason: args.reason || 'Proposed by AI agent',
       diffGroupId: args.diffGroupId || `pr_${Date.now().toString(36)}`,
     };
-    const added = (args.addNodes || []).map((n) => proposeAddNode(doc, n, opts).id);
-    const edited = (args.editNodes || []).map((u) => proposeEditNode(doc, u.id, u.updates || Object.fromEntries(Object.entries(u).filter(([key]) => key !== 'id')), opts)?.id).filter(Boolean);
+    const added = (args.addNodes || []).map((n) => proposeAddNode(doc, diagramMod.materializeNode(n,registry), opts).id);
+    const edited = (args.editNodes || []).map((u) => proposeEditNode(doc, u.id, componentMod.materializeUpdates(u.updates || Object.fromEntries(Object.entries(u).filter(([key]) => key !== 'id')),registry), opts)?.id).filter(Boolean);
     const deleted = (args.deleteNodeIds || []).map((id) => proposeDeleteNode(doc, id, opts)?.id).filter(Boolean);
     const edges = (args.addEdges || []).map((e) => proposeAddEdge(doc, e, opts).id);
     return JSON.stringify({ ok: true, added, edited, deleted, edges });
@@ -141,7 +147,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry});
   try {
     session = await candidate.start();
     bridge = candidate;
@@ -174,8 +180,11 @@ async function ensureSession() {
   }
   throw new Error('Unable to start or discover Zeltra. Check the port and state file; run --serve to see startup errors.');
 }
-const gitIndex=process.argv.indexOf('--git');
-if(gitIndex>=0){
+const gitIndex=process.argv.indexOf('--git'),assetIndex=process.argv.indexOf('--assets');
+if(assetIndex>=0){
+  try{const installer=await import(isBundled?'../vendor/components/installer.js':'../../components/installer.js');process.exitCode=await installer.assetsCLI(process.argv.slice(assetIndex+1));}
+  catch(err){console.error(err.message);process.exitCode=1;}
+}else if(gitIndex>=0){
   try{
     const result=await runGitCommand(process.argv.slice(gitIndex+1),{
       validateDocument:schemaMod.validateDocument,mergeBoards:engineMod.mergeBoards,

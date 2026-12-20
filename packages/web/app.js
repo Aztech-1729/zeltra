@@ -2010,7 +2010,7 @@ async function connectMCP() {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
     const session = await response.json();
-    if (session.service !== 'zeltra-bridge-v2' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    if (session.service !== 'zeltra-bridge-v3' || typeof session.token !== 'string') throw Error('Invalid bridge');
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
     state.ws = ws;
     ws.onopen = () => { sync.retry = 0; setSyncStatus('Connecting…'); };

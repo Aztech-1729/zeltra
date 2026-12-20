@@ -140,7 +140,7 @@ export function proposeEditNode(doc, id, updates, { agentId = 'agt_arch', reason
       previous.style = structuredClone(node.style || {});
       node.style = { ...(node.style || {}), ...updates.style };
     } else {
-      previous[k] = structuredClone(node[k]);
+      previous[k] = k==='component'&&node[k]===undefined?null:structuredClone(node[k]);
       node[k] = structuredClone(updates[k]);
     }
   }

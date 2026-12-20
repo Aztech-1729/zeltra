@@ -1,0 +1,66 @@
+// Tool definitions and execution shared across stdio and loopback HTTP.
+import {componentSummary,nodeFromComponent} from './catalog.js';
+import {compileDiagram,materializeNode} from './diagram.js';
+import {layoutGraph,inspectDiagram} from './layout.js';
+import {searchTemplates} from './templates.js';
+import {validateComponent,componentSnapshot} from '../schema/vector.js';
+const string={type:'string'},num={type:'number'},bool={type:'boolean'},arr={type:'array',items:{type:'object'}};
+const def=(name,description,properties={},required=[])=>({name,description,inputSchema:{type:'object',properties,required}});
+const searchProps={query:string,category:string,pack:string,limit:num,offset:num};
+const reviewProps={agentId:string,reason:string,diffGroupId:string};
+export const COMPONENT_TOOLS=[
+def('search_components','Search installed semantic cards and vector icons. Return stable IDs, aliases, provenance, and four connection ports.',searchProps),
+def('resolve_components','Resolve up to 50 names or IDs; ambiguous results require selection; explicit category may provide a generic fallback.',{queries:{type:'array',items:{anyOf:[string,{type:'object',properties:{query:string,category:string},required:['query']}]}}},['queries']),
+def('get_component','Get the full safe portable vector and metadata for one installed component ID.',{id:string},['id']),
+def('list_component_packs','List installed packs, available version-pinned upstream collections, licenses, and counts. Does not download.',{}),
+def('propose_diagram','Propose a structured graph or built-in template, including semantic component IDs and automatic layout. Human review required.',{nodes:arr,edges:arr,template:string,direction:{type:'string',enum:['LR','TB']},layout:{type:'string',enum:['automatic','manual']},origin:{type:'object',properties:{x:num,y:num}},...reviewProps}),
+def('auto_layout','Preview layered layout positions; apply=true submits reviewable coordinate proposals, never auto-approves.',{nodeIds:{type:'array',items:string},direction:{type:'string',enum:['LR','TB']},apply:bool,...reviewProps}),
+def('validate_diagram','Inspect current or supplied diagram for overlaps, duplicate IDs, invalid geometry, unsafe vector snapshots, and dangling connectors.',{nodes:arr,edges:arr}),
+def('suggest_components','Suggest installed matching components by text or category. Suggestions are not automatic brand selection.',searchProps),
+def('search_templates','Find editable starter graphs by search/category; pass template ID to propose_diagram.',{query:string,category:string})
+];
+const json=x=>JSON.stringify(x);
+export function handleComponentTool(doc,name,args,registry,engine){
+  if(name==='search_components'||name==='suggest_components')return json(registry.search({...args,limit:Math.min(50,Number(args.limit)||24),includeIcons:false}));
+  if(name==='get_component'){const entry=registry.get(args.id);if(!entry)throw Error('Component not installed: '+args.id);return json({...componentSummary(entry),component:componentSnapshot(entry),style:entry.style});}
+  if(name==='list_component_packs')return json(registry.packs());
+  if(name==='resolve_components'){
+    if(!Array.isArray(args.queries)||args.queries.length>50)throw Error('Expected up to 50 queries');
+    return json(args.queries.map(item=>{const query=typeof item==='string'?item:item?.query,category=typeof item==='object'?item?.category:undefined;if(typeof query!=='string'||query.length>180)throw Error('Invalid component query');
+      const r=registry.resolve(query,category);return {query,match:r?.match||'unknown',confidence:r?.confidence||0,component:r?.entry?componentSummary(r.entry):null,candidates:r?.candidates||[]};}));
+  }
+  if(name==='search_templates')return json(searchTemplates(args.query,args.category));
+  if(name==='validate_diagram'){
+    const nodes=args.nodes??doc.nodes,edges=args.edges??doc.edges,result=inspectDiagram(nodes,edges);
+    for(const n of nodes){if(n.component&&!validateComponent(n.component)&&result.issues.length<100)result.issues.push({type:'unsafe-or-missing-component',id:n.id});}
+    result.ok=result.issues.length===0;return json(result);
+  }
+  const opts={agentId:args.agentId||'agt_arch',reason:args.reason||'AI diagram proposal',diffGroupId:args.diffGroupId||'diagram_'+Date.now().toString(36)};
+  if(name==='propose_diagram'){
+    const graph=compileDiagram(args,{registry,existing:doc});
+    const added=graph.nodes.map(n=>engine.proposeAddNode(doc,n,opts).id);
+    const edges=graph.edges.map(e=>engine.proposeAddEdge(doc,e,opts).id);
+    return json({ok:true,added,edges,warnings:graph.warnings,reviewRequired:true});
+  }
+  if(name==='auto_layout'){
+    if(args.nodeIds!==undefined&&(!Array.isArray(args.nodeIds)||args.nodeIds.length>1000))throw Error('Invalid nodeIds');
+    const selected=new Set(args.nodeIds||doc.nodes.filter(n=>n.kind!=='frame'&&!n.locked&&!n.groupId).map(n=>n.id));
+    const nodes=doc.nodes.filter(n=>selected.has(n.id));
+    if(!nodes.length||nodes.length!==selected.size||nodes.some(n=>n.kind==='frame'||n.locked||n.groupId||n.diff?.state!=='committed'))throw Error('Layout requires committed, unlocked, ungrouped nodes (not frames)');
+    const rest=doc.nodes.filter(n=>!selected.has(n.id));
+    const positions=layoutGraph(nodes,doc.edges,{direction:args.direction||'LR',origin:{x:rest.length?Math.max(...rest.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:0}});
+    if(args.apply===true)for(const p of positions)engine.proposeEditNode(doc,p.id,{x:p.x,y:p.y},opts);
+    return json({positions,applied:args.apply===true,reviewRequired:args.apply===true});
+  }
+  throw Error('Unknown component tool: '+name);
+}
+export function materializeUpdates(updates,registry){
+  if(!updates||typeof updates!=='object'||Array.isArray(updates))throw Error('Invalid edit fields');
+  if(!Object.hasOwn(updates,'component'))return updates;
+  if(updates.component===null)return {...updates,component:null};
+  if(typeof updates.component!=='string')throw Error('Component must be a catalog ID or name');
+  const {component,category,...rest}=updates,r=registry.resolve(component,category);
+  if(!r?.entry)throw Error('Unknown or ambiguous component: '+component);
+  const n=nodeFromComponent(r.entry,rest);
+  return {...rest,component:n.component,...(rest.style?{style:n.style}:{})};
+}
