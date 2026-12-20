@@ -60,7 +60,10 @@ export function createRegistry(root=PACK_ROOT(),{native=createNativeCatalog()}={
     const matches=[],page=[];let total=0;
     const add=ref=>{if(q)matches.push(ref);else if(total>=offset&&page.length<limit)page.push(ref);total++;};
     for(const c of list){if(opts.category&&opts.category!=='All'&&c.category!==opts.category||opts.pack&&opts.pack!=='all'&&c.pack!==opts.pack)continue;const score=rankComponent(c,q);if(score)add({id:c.id,key:c.name,score:score+(c.pack==='core'?5:0),entry:c});}
-    if(opts.pack!=='core')for(const ref of native.candidates({...opts,exclude:overrides()}))add(ref);
+    if(opts.pack!=='core'){
+      if(q){for(const ref of native.candidates({...opts,exclude:overrides()}))add(ref);}
+      else{const result=native.page({...opts,exclude:overrides(),offset:Math.max(0,offset-total),limit:limit-page.length});page.push(...result.items);total+=result.total;}
+    }
     const selected=q?matches.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key)||a.id.localeCompare(b.id)).slice(offset,offset+limit):page;
     const items=selected.map(r=>r.entry?(opts.includeIcons?full(r.entry):componentSummary(r.entry)):(opts.includeIcons?native.get(r.id):native.summary(r))).filter(Boolean);
     return {total,offset,limit,items};
@@ -74,7 +77,7 @@ export function createRegistry(root=PACK_ROOT(),{native=createNativeCatalog()}={
       refresh();const nativeRows=bundled(),included=bundledIds();
       const active=new Map([...nativeRows,...installed].map(p=>[p.id,p]));
       const rows=[...active.values()];
-      return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:rows,available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),bundled:included.has(id),installed:active.has(id),installedCount:active.get(id)?.total??0,skipped:active.get(id)?.skipped??0})),total:CORE.length+rows.reduce((s,p)=>s+p.total,0),native:!!native,nativeCollections:nativeRows.length,nativeTotal:nativeRows.reduce((s,p)=>s+p.total,0),nativeSkipped:nativeRows.reduce((s,p)=>s+p.skipped,0)};
+      return {core:{id:'core',total:CORE.length,installed:true,revision:ICONIFY_REVISION},installed:rows,available:Object.entries(PACKS).map(([id,p])=>({id,name:p.name,total:p.total,category:p.category,license:p.license?.spdx,eligible:eligible(p),bundled:included.has(id),installed:active.has(id),installedCount:active.get(id)?.total??0,skipped:active.get(id)?.skipped??0})),total:CORE.length+rows.reduce((s,p)=>s+p.total,0),native:!!native,nativeStorage:native?.storage||null,nativeCollections:nativeRows.length,nativeTotal:nativeRows.reduce((s,p)=>s+p.total,0),nativeSkipped:nativeRows.reduce((s,p)=>s+p.skipped,0)};
     }
   };
 }

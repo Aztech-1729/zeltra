@@ -54,6 +54,8 @@ test('shared bridge protects tools, validates atomic changes and survives restar
       const asset=await fetch(base+'/components/'+name);assert.equal(asset.status,200,name);assert.match(asset.headers.get('content-type'),/javascript/);await asset.text();
     }
     assert.equal((await fetch(base+'/components/installer.js')).status,403);
+    assert.equal((await fetch(base+'/components/native-archive.js')).status,403);
+    assert.equal((await fetch(base+'/components/native-assets.zasset')).status,403);
     assert.equal((await fetch(base+'/components/registry.js')).status,403);
     b.close();b=createBridge({...opts,stateFile});s=await b.start();
     const restored=await (await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json();

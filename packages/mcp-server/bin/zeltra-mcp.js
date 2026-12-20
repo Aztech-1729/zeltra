@@ -25,6 +25,7 @@ const registryMod=await import(isBundled?'../vendor/components/registry.js':'../
 const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
 const professionalMod=await import(isBundled?'../vendor/components/professional.js':'../../components/professional.js');
 const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
+if(isBundled&&process.env.ZELTRA_TEST_MINIMAL_ASSETS!=='1'&&!fs.existsSync(path.join(vendorRoot,'components','native-assets.zasset')))throw Error('Installed Zeltra package is missing its native component archive; reinstall Zeltra.');
 const registry=registryMod.createRegistry();
 const {createPackJobs}=await import('./pack-jobs.js');
 const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;

@@ -10,3 +10,8 @@ coverage/
 # Generated from the exact installed data packages
 packages/components/native-index.json
 packages/components/native-index.json.tmp-*
+
+packages/components/native-assets.zasset
+packages/components/native-assets.zasset.tmp-*
+packages/components/native-credits/
+packages/mcp-server/vendor/

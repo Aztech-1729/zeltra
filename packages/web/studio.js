@@ -146,7 +146,7 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
     const q=search.value.toLowerCase().trim(),list=info?.available||[];
     if(!info){results.append(el('div','component-empty','Connect the local bridge to browse installed and available packs.'));status.textContent='Offline';return;}
     const missing=info.available.filter(p=>p.eligible&&!p.installed);
-    if(info.native){const summary=el('div','component-empty',info.nativeTotal.toLocaleString()+' safe native components across '+info.nativeCollections+' collections. Included with Zeltra; no additional download.');results.append(summary);}
+    if(info.native){const summary=el('div','component-empty',info.nativeTotal.toLocaleString()+' safe native components across '+info.nativeCollections+' collections. '+(info.nativeStorage==='compressed'?'Compressed offline library':'Included with Zeltra')+'; no additional download.');results.append(summary);}
     if(missing.length){const installAll=el('button','pack-install-all','Install missing eligible packs');installAll.type='button';installAll.dataset.packInstall='all';installAll.disabled=busy();installAll.addEventListener('click',()=>install('all'));results.append(installAll);}
     const matching=list.filter(p=>!q||[p.id,p.name,p.category].join(' ').toLowerCase().includes(q));
     for(const p of matching.slice(0,80)){

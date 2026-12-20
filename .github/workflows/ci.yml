@@ -42,9 +42,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77
 
-      - name: Install pinned native artwork (data only)
+      - name: Install pinned build-only artwork and license data
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Build and verify lossless compressed native archive
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run assets:index
       - name: Verify installed standalone npm package and complete native catalog
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
         run: npm run test:packed

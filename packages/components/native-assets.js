@@ -144,10 +144,21 @@ export function createNativeCatalog({roots,indexFile=NATIVE_INDEX,index=null,arc
       return full(pack,key,nativeIcon(d,key));
     }catch{return null;}
   }
+  function matchingPacks({category='',pack='',exclude=new Set()}={}){
+    return [...loadIndex()].filter(([p])=>!exclude.has(p)&&(!pack||pack==='all'||pack===p)&&(!category||category==='All'||category===(NATIVE_PACKS[p].category||'General')));
+  }
+  function page({offset=0,limit=48,...filter}={}){
+    let total=0,items=[];
+    for(const [p,info] of matchingPacks(filter)){
+      const start=Math.max(0,offset-total),end=Math.min(info.keys.length,start+Math.max(0,limit-items.length));
+      if(start<info.keys.length)for(let i=start;i<end;i++){const key=info.keys[i];items.push({id:p+':'+key,pack:p,key,score:1});}
+      total+=info.keys.length;
+    }
+    return {total,items};
+  }
   function* candidates({query='',category='',pack='',exclude=new Set()}={}){
     const q=normalizeQuery(query).slice(0,160),tokens=q.split(' ');
-    for(const [p,info] of loadIndex()){
-      if(exclude.has(p)||pack&&pack!=='all'&&pack!==p||category&&category!=='All'&&category!==(NATIVE_PACKS[p].category||'General'))continue;
+    for(const [p,info] of matchingPacks({category,pack,exclude})){
       for(const k of info.keys){
         let score=1;
         if(q){const label=k.toLowerCase().replace(/[._-]+/g,' '),id=p.replace(/-/g,' ')+' '+label;
@@ -169,5 +180,5 @@ export function createNativeCatalog({roots,indexFile=NATIVE_INDEX,index=null,arc
   function packs(){
     return [...loadIndex()].map(([id,p])=>({id,name:NATIVE_PACKS[id].name,total:p.keys.length,skipped:p.skipped,revision:id==='lobe'?LOBE_DATA_REVISION:ICONIFY_REVISION,license:NATIVE_PACKS[id].license.spdx,source:id,bundled:true,author:NATIVE_PACKS[id].author,licenseUrl:NATIVE_PACKS[id].license.url,authorUrl:NATIVE_PACKS[id].authorUrl}));
   }
-  return {get,candidates,exact,packs,storage:archive?'compressed':'raw',archiveStats:archive?.stats,summary:ref=>componentSummary(metadata(ref.pack,ref.key)),metadata:ref=>metadata(ref.pack,ref.key)};
+  return {get,candidates,page,exact,packs,storage:archive?'compressed':'raw',archiveStats:archive?.stats,summary:ref=>componentSummary(metadata(ref.pack,ref.key)),metadata:ref=>metadata(ref.pack,ref.key)};
 }
