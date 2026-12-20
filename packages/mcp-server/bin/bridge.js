@@ -95,7 +95,7 @@ export async function discoverBridge(port){
 }
 
 export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile}){
-  const token=crypto.randomBytes(32).toString('hex'), clients=new Set();
+  const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
   let store,session;
   const rootReal=fs.realpathSync(root);
   function allowed(req){
@@ -116,11 +116,12 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   function broadcast(obj){for(const s of clients)send(s,obj);}
   function call(name,args={}){
     if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
+    if(name==='resolve_diff')throw fail('Human review required in Zeltra UI',403);
     const current=store.get(),doc=structuredClone(current.doc);
     const text=runTool(doc,name,args);
     if(name==='move_agent_cursor'){
       broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
-    }else if(['propose_diagram_diff','resolve_diff'].includes(name)){
+    }else if(name==='propose_diagram_diff'){
       store.replace(doc,current.revision,current.storeId);broadcast(snapshot());
     }
     return text;
@@ -134,7 +135,13 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     try{
       if(!session||!allowed(req))return json(res,403,{error:'Forbidden host or origin'});
       const url=new URL(req.url,'http://'+req.headers.host);
-      if(url.pathname==='/api/session'&&req.method==='GET')return json(res,200,session);
+      if(url.pathname==='/api/session'&&req.method==='GET'){
+        if(req.headers['sec-fetch-site']==='same-origin' && req.headers['sec-fetch-mode']==='cors')
+          return json(res,200,{...session,token:browserToken});
+        // Native local clients get an agent-only credential, never the UI token.
+        if(req.headers.origin||req.headers['sec-fetch-site'])return json(res,403,{error:'Use the same-origin browser UI'});
+        return json(res,200,session);
+      }
       if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
       if(url.pathname==='/api/board'&&req.method==='GET'){
         if(!authorized(req))return json(res,401,{error:'Unauthorized'});
@@ -167,7 +174,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     try{
       const url=new URL(req.url,'http://'+req.headers.host);
       const key=req.headers['sec-websocket-key'];
-      if(!session||!allowed(req)||req.method!=='GET'||url.pathname!=='/ws'||!same(url.searchParams.get('token'),token)||req.headers['sec-websocket-version']!=='13'||req.headers.upgrade?.toLowerCase()!=='websocket'||!String(req.headers.connection).toLowerCase().split(',').map(s=>s.trim()).includes('upgrade')||typeof key!=='string'||Buffer.from(key,'base64').length!==16||clients.size>=64){
+      if(!session||!allowed(req)||req.method!=='GET'||url.pathname!=='/ws'||!same(url.searchParams.get('token'),browserToken)||req.headers.origin!=='http://'+req.headers.host||req.headers['sec-websocket-version']!=='13'||req.headers.upgrade?.toLowerCase()!=='websocket'||!String(req.headers.connection).toLowerCase().split(',').map(s=>s.trim()).includes('upgrade')||typeof key!=='string'||Buffer.from(key,'base64').length!==16||clients.size>=64){
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;
       }
       const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');

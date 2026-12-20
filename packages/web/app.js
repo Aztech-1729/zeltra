@@ -1028,13 +1028,13 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => {
 
 // Public Browser Agent API (`window.ZeltraAI`)
 window.ZeltraAI = {
-  version: '0.1.0',
+  version: '0.2-preview',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, node, opts); save(); updateUI(); requestRender(); return n.id; },
   proposeAddEdge: (edge, opts) => { const e = proposeAddEdge(state.doc, edge, opts); save(); updateUI(); requestRender(); return e.id; },
-  resolveDiff: (id, decision) => { const ok = resolveItemDiff(state.doc, id, decision); save(); updateUI(); requestRender(); return ok; },
-  resolveAll: (decision) => { const n = resolveAllDiffs(state.doc, decision); save(); updateUI(); requestRender(); return n; },
+  resolveDiff: () => { throw new Error('Human review required in the Zeltra UI'); },
+  resolveAll: () => { throw new Error('Human review required in the Zeltra UI'); },
   moveCursor: (agentId, x, y) => {
     const ag = state.doc.agents.find((a) => a.id === agentId);
     if (ag) { ag.cursor = { x, y, active: true }; requestRender(); }

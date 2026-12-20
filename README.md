@@ -116,7 +116,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 
 The bridge binds only to loopback. Browser sessions and local MCP processes share one revisioned board per port; no external API key is needed. Local OS processes are trusted. Do not expose this bridge to the internet.
 
-The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` as the long-lived bridge owner; MCP clients on the same port attach to it. A second process does not create a divergent board.
+The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` for a foreground bridge, or start an MCP client (it starts a detached bridge when needed). Clients rediscover the bridge before tool calls and recover it on demand. A second process does not create a divergent board. If a write fails after sending, inspect the board before retrying. Detached bridges remain active after MCP exits; stop the owner process explicitly.
 
 Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. This release rejects conflicting full-board writes rather than automatically merging concurrent edits. Imported legacy local boards may require an explicit choice on first connection.
 
@@ -190,3 +190,7 @@ zeltra/
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).  
 Licensed under [MIT](LICENSE) © 2026 [Aztech-1729](https://github.com/Aztech-1729).
+
+### Review authorization
+
+MCP `resolve_diff` is retained for compatibility but returns a human-review-required error. The local browser's review controls perform decisions. The native agent token cannot open the UI write WebSocket. This is an API capability boundary, not protection against arbitrary local code execution or a malicious process controlling the browser/OS. Local processes remain trusted; never expose this server remotely.

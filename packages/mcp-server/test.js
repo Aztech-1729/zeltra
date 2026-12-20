@@ -39,6 +39,10 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     assert.equal((await fetch(base+'/api/session',{headers:{Origin:'https://other.example'}})).status,403);
     const headers={Authorization:'Bearer '+s.token,'Content-Type':'application/json'};
     const call=(name,args)=>fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name,args})});
+    assert.equal((await call('resolve_diff',{all:true,decision:'accept'})).status,403);
+    const browserSession=await (await fetch(base+'/api/session',{headers:{'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'cors'}})).json();
+    assert.notEqual(browserSession.token,s.token);
+    assert.equal((await fetch(base+'/api/tool',{method:'POST',headers:{Authorization:'Bearer '+browserSession.token,'Content-Type':'application/json'},body:JSON.stringify({name:'get_board'})})).status,401);
     assert.equal((await call('propose_diagram_diff',{node:{id:'a'}})).status,200);
     assert.equal((await call('propose_diagram_diff',{node:{id:'a'}})).status,400);
     const snapshot=await (await fetch(base+'/api/board',{headers})).json();
