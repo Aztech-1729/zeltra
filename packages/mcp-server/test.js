@@ -111,6 +111,48 @@ function connectWS(port,token){
   });
 }
 
+test('bridge presence evicts LRU, sends empty authoritative sync, and never mutates board',async()=>{
+  const b=createBridge({...opts,stateFile:':memory:'});
+  let c1,c2;
+  try{
+    const s=await b.start(),base='http://127.0.0.1:'+s.port;
+    const browser=await (await fetch(base+'/api/session',{headers:{'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'cors'}})).json();
+    const headers={Authorization:'Bearer '+s.token};
+    const board=()=>fetch(base+'/api/board',{headers}).then(r=>r.json());
+    const original=await board();
+    c1=await connectWS(s.port,browser.token);
+    assert.deepEqual((await c1.next()).cursorSnapshot.cursors,[]);
+    const move=(id,meta={})=>b.call('move_agent_cursor',{agentId:id,x:10,y:20,...meta});
+    let seq=0;
+    for(let i=0;i<64;i++){
+      move('stress-'+i);
+      const m=await c1.next();assert.equal(m.seq,++seq);assert.equal(m.active,true);
+    }
+    move('stress-0');assert.equal((await c1.next()).seq,++seq);
+    move('extra');
+    const removed=await c1.next();
+    assert.equal(removed.agentId,'stress-1');assert.equal(removed.reason,'capacity');assert.equal(removed.seq,++seq);
+    assert.equal((await c1.next()).seq,++seq);
+    c2=await connectWS(s.port,browser.token);
+    const snap=(await c2.next()).cursorSnapshot;
+    assert.equal(snap.seq,seq);assert.equal(snap.cursors.length,64);
+    assert.ok(snap.cursors.some(m=>m.agentId==='stress-0'));
+    assert.ok(!snap.cursors.some(m=>m.agentId==='stress-1'));
+    for(let i=0;i<64;i++)await c2.next();
+    for(const m of snap.cursors){
+      move(m.agentId,{active:false});const a=await c1.next(),c=await c2.next();
+      assert.equal(a.seq,++seq);assert.equal(a.reason,'dismissed');assert.deepEqual(a,c);
+    }
+    c1.send({type:'sync_request',requestId:'empty'});
+    assert.deepEqual((await c1.next()).cursorSnapshot.cursors,[]);
+    assert.deepEqual(await board(),original);
+    // Browser-originated updates must carry the same scalar ordering metadata.
+    c1.send({type:'cursor_move',agentId:'agt_arch',x:12,y:34});
+    const m=await c1.next();assert.equal(m.seq,++seq);assert.equal(typeof m.ts,'number');
+    assert.equal(m.active,true);assert.deepEqual(await c2.next(),m);
+  }finally{c1?.close();c2?.close();b.close();}
+});
+
 test('multi-client WS broadcasts cursors, replays live cursors on connect and handles sync_request',async()=>{
   const b=createBridge({...opts,stateFile:':memory:'});
   let c1,c2,c3;

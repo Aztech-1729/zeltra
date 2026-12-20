@@ -1,3 +1,4 @@
+import {CursorPresence} from './cursor-presence.js';
 import {worldViewport,visibleNode,visibleEdge} from '../engine/viewport.js';
 import {contextualSuggestions} from '../components/suggestions.js';
 import {mountStudio} from './studio.js';
@@ -250,6 +251,7 @@ function performRedo() {
 // Revision and local draft are persisted together; never silently overwrite a genuine human conflict.
 const sync = { storeId: null, revision: null, baseDoc: null, dirty: false, dirtySource: null, generation: 0, pending: null, conflict: null, ready: false, clientId: crypto.randomUUID?.() || Math.random().toString(36).slice(2), retry: 0 };
 let retryTimer;
+let connectionGeneration = 0;
 let autoAcceptTimer;
 let choreographyActive = false;
 
@@ -261,18 +263,14 @@ const CURSOR_FALLBACK_COLORS = [
   '#ec4899', '#6366f1', '#06b6d4', '#f43f5e',
   '#84cc16', '#f97316', '#14b8a6', '#a855f7',
 ];
-const HEX_CURSOR_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-const cursorAnim = new Map(); // agentId -> { targetX, targetY, renderX, renderY, lastRecvTs, active, role, color, label, trail: [] }
+const presence = new CursorPresence();
+const cursorAnim = presence.entries;
+const replayAgents = new Map();
+let cursorExpiryTimer = null;
 let cursorRAF = null;
 let lastCursorFrame = 0;
 
-function safeCursorColor(color) {
-  return typeof color === 'string' && HEX_CURSOR_COLOR_RE.test(color.trim()) ? color.trim().toLowerCase() : null;
-}
-
 function agentColorFor(agentId) {
-  const anim = cursorAnim.get(agentId);
-  if (anim?.color) return anim.color;
   const existing = state.doc.agents?.find((a) => a.id === agentId);
   if (existing?.color) return existing.color;
   let hash = 0;
@@ -282,8 +280,6 @@ function agentColorFor(agentId) {
 }
 
 function agentRoleFor(agentId) {
-  const anim = cursorAnim.get(agentId);
-  if (anim?.role) return anim.role;
   const existing = state.doc.agents?.find((a) => a.id === agentId);
   if (existing?.role) return existing.role;
   const raw = String(agentId || 'Agent').replace(/^agt_/, '').replace(/[_.:-]+/g, ' ').trim();
@@ -293,17 +289,14 @@ function agentRoleFor(agentId) {
 function updateActiveAgentsPill() {
   const pillSpan = drawerToggle?.querySelector('span:last-child');
   if (!pillSpan) return;
-  const ids = new Set((state.doc.agents || []).map((a) => a.id));
-  const now = Date.now();
-  for (const [id, c] of cursorAnim) {
-    if (c.active && now - c.lastRecvTs < 30000) ids.add(id);
-  }
-  const shown = ids.size;
-  pillSpan.textContent = shown === 1 ? '1 AI Agent Live' : `${shown} AI Agents Live`;
+  presence.prune();
+  const shown = cursorAnim.size;
+  const label = shown === 1 ? '1 AI Agent Live' : `${shown} AI Agents Live`;
+  if (pillSpan.textContent !== label) pillSpan.textContent = label;
 }
 
 function startCursorLoop() {
-  if (cursorRAF !== null || document.hidden) return;
+  if (cursorRAF !== null || document.hidden || !cursorAnim.size) return;
   lastCursorFrame = performance.now();
   const tick = (now) => {
     cursorRAF = null;
@@ -314,6 +307,7 @@ function startCursorLoop() {
     // Critically-damped exponential easing: silky smooth glide between waypoints with zero jitter
     const alpha = 1 - Math.exp(-14 * dt);
     const minStep = 0.6 / Math.max(0.15, state.camera.zoom);
+    if (presence.prune()) updateActiveAgentsPill();
     let keepAnimating = false;
 
     for (const [agentId, c] of cursorAnim) {
@@ -345,12 +339,7 @@ function startCursorLoop() {
       }
       if (c.trail.length > 0) keepAnimating = true;
 
-      // Sync only pure {x, y, active} onto document agent record; keep ts/label in cursorAnim only
-      const ag = state.doc.agents?.find((a) => a.id === agentId);
-      if (ag) ag.cursor = { x: c.renderX, y: c.renderY, active: c.active };
-
-      // Keep pulsing animation alive while cursor is active and recent
-      if (c.active && wallNow - c.lastRecvTs < 30000) keepAnimating = true;
+      keepAnimating = true; // Pulse only while a live entry exists.
     }
 
     requestRender();
@@ -361,72 +350,38 @@ function startCursorLoop() {
   cursorRAF = requestAnimationFrame(tick);
 }
 
-function updateAgentCursorTarget(agentId, x, y, meta = {}) {
-  if (typeof agentId !== 'string' || !Number.isFinite(x) || !Number.isFinite(y)) return;
-  const ts = Number.isFinite(meta.ts) ? meta.ts : Date.now();
-  const wallNow = Date.now();
-  const role = typeof meta.role === 'string' && meta.role.trim() ? meta.role.trim().slice(0, 32) : undefined;
-  const color = safeCursorColor(meta.color) || undefined;
-  const active = meta.active !== false;
-  let c = cursorAnim.get(agentId);
-  if (!active) {
-    if (c) { c.active = false; c.trail = []; }
-    const ag = state.doc.agents?.find((a) => a.id === agentId);
-    if (ag) ag.cursor = { x: ag.cursor?.x ?? x, y: ag.cursor?.y ?? y, active: false };
-    updateActiveAgentsPill();
-    requestRender();
-    return;
-  }
-  if (!c) {
-    c = {
-      targetX: x,
-      targetY: y,
-      renderX: x,
-      renderY: y,
-      lastRecvTs: wallNow,
-      serverTs: ts,
-      active: true,
-      role,
-      color,
-      label: typeof meta.label === 'string' ? meta.label : '',
-      trail: [{ x, y, ts: wallNow }],
-    };
-    cursorAnim.set(agentId, c);
-  } else {
-    // Ignore stale out-of-order timestamps if provided by server replay
-    if (Number.isFinite(meta.ts) && Number.isFinite(c.serverTs) && meta.ts < c.serverTs) return;
-    c.targetX = x;
-    c.targetY = y;
-    c.lastRecvTs = wallNow;
-    c.serverTs = ts;
-    c.active = true;
-    if (role) c.role = role;
-    if (color) c.color = color;
-    if (typeof meta.label === 'string') c.label = meta.label;
-    if (!c.trail.length) c.trail.push({ x: c.renderX, y: c.renderY, ts: wallNow });
-  }
-  let ag = state.doc.agents?.find((a) => a.id === agentId);
-  if (!ag) {
-    ag = { id: agentId, role: c.role || agentRoleFor(agentId), color: c.color || agentColorFor(agentId), cursor: { x: c.renderX, y: c.renderY, active: true } };
-    state.doc.agents.push(ag);
-  } else {
-    if (c.role) ag.role = c.role;
-    if (c.color) ag.color = c.color;
-    ag.cursor = { x: c.renderX, y: c.renderY, active: true };
-  }
+function refreshPresence() {
   updateActiveAgentsPill();
+  clearTimeout(cursorExpiryTimer);
+  const delay = presence.nextExpiry();
+  cursorExpiryTimer = delay === null ? null : setTimeout(refreshPresence, Math.max(1, Math.ceil(delay)));
+  if (!cursorAnim.size && cursorRAF !== null) {
+    cancelAnimationFrame(cursorRAF); cursorRAF = null;
+  }
+  requestRender();
   startCursorLoop();
 }
 
-function reapplyLiveCursorsToDoc(doc) {
-  if (!doc || !Array.isArray(doc.agents)) return;
-  const wallNow = Date.now();
-  for (const ag of doc.agents) {
-    const c = cursorAnim.get(ag.id);
-    if (c && c.active && wallNow - c.lastRecvTs < 60000) {
-      ag.cursor = { x: c.renderX, y: c.renderY, active: true };
-    }
+function updateAgentCursorTarget(agentId, x, y, meta = {}) {
+  if (presence.localMove({...meta,agentId,x,y})) refreshPresence();
+}
+
+function clearPresence() {
+  presence.clear();
+  refreshPresence();
+}
+
+function historicalAgent(id, cursor) {
+  return {id,role:agentRoleFor(id),color:agentColorFor(id),cursor};
+}
+
+function historicalCursorsAt(step) {
+  const agents = new Map();
+  for (const h of state.doc.history.slice(0,Math.max(0,step))) {
+    const pt = h.cursorPath?.at(-1);
+    if (pt && h.agentId !== 'human') agents.set(h.agentId,historicalAgent(h.agentId,{x:pt.x,y:pt.y,active:true}));
   }
+  return agents;
 }
 
 function persistLocal() {
@@ -808,44 +763,24 @@ function draw() {
     ctx.restore();
   }
 
-  // Multi-Agent Cursors: during Replay, drive directly from replay state (NOT live cursorAnim!)
+  // Historical replay/choreography are separate from connected presence.
   const nowWall = Date.now();
   const isReplaying = state.playing || state.replayStep !== null;
-  if (isReplaying) {
-    for (const agent of state.doc.agents || []) {
+  if (isReplaying || choreographyActive) {
+    const agents = choreographyActive ? state.doc.agents : state.playing ? replayAgents.values() : historicalCursorsAt(state.replayStep).values();
+    for (const agent of agents) {
       if (!agent?.cursor?.active) continue;
       renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
     }
   } else {
-    const renderedAgentIds = new Set();
-    for (const agent of state.doc.agents || []) {
-      const anim = cursorAnim.get(agent.id);
-      if (anim && anim.active) {
-        renderedAgentIds.add(agent.id);
-        const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
-        const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
-        renderAgentCursor(
-          ctx,
-          { ...agent, cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
-          anim.trail,
-          { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
-        );
-      } else if (agent?.cursor?.active) {
-        renderedAgentIds.add(agent.id);
-        renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
-      }
-    }
-    // Also render any active live cursors for agentIds not yet listed in doc.agents
+    if (presence.prune()) updateActiveAgentsPill();
     for (const [agentId, anim] of cursorAnim) {
-      if (renderedAgentIds.has(agentId) || !anim.active) continue;
       const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
-      const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
-      renderAgentCursor(
-        ctx,
-        { id: agentId, role: agentRoleFor(agentId), color: agentColorFor(agentId), cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
-        anim.trail,
-        { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
-      );
+      const idleFade = idleAge < 15000 ? 1 : 1 - Math.min(1,(idleAge-15000)/20000)*0.28;
+      renderAgentCursor(ctx, {
+        id: agentId, role: anim.role || agentRoleFor(agentId), color: anim.color || agentColorFor(agentId),
+        cursor: {x:anim.renderX,y:anim.renderY,active:true,ts:anim.lastRecvTs,label:anim.label||undefined}
+      }, anim.trail, {zoom:state.camera.zoom,now:nowWall,isDark:dark,trailMaxAgeMs:CURSOR_TRAIL_MAX_AGE,idleFade});
     }
   }
 
@@ -1391,11 +1326,8 @@ function updateUI() {
     btn.className = `step-card${curr === h.step ? ' active' : ''}`;
     btn.innerHTML = `<div class="step-top"><span class="step-agent"><i style="background:${escapeHTML(ag.color)}"></i>${escapeHTML(ag.role)}</span><span>#${h.step}</span></div><div class="step-reason">${escapeHTML(h.reason || h.action)}</div>`;
     btn.addEventListener('click', () => {
-      state.playing = false;
-      tlPlayBtn.textContent = '▶';
+      stopReplay();
       state.replayStep = h.step === total ? null : h.step;
-      const last = h.cursorPath?.at(-1);
-      if (last && ag.cursor) { ag.cursor.x = last.x; ag.cursor.y = last.y; ag.cursor.active = true; }
       updateUI(); requestRender();
     });
     replayList.appendChild(btn);
@@ -1568,8 +1500,8 @@ function startReplay() {
   let stepIdx = state.replayStep !== null && state.replayStep < state.doc.history.length ? state.replayStep : 0;
   state.trails.clear(); hideReviewCard();
   const replayCursorPos = new Map();
-  // Deactivate stale live cursor overlays so only active replay agents move across steps
-  for (const a of state.doc.agents || []) if (a?.cursor) a.cursor.active = false;
+  replayAgents.clear();
+  for (const [id,agent] of historicalCursorsAt(stepIdx)) replayAgents.set(id,agent);
   const stepDuration = state.speed === 3 ? 300 : 720;
 
   function resolveStepTargetPoint(entry, previewDoc) {
@@ -1610,17 +1542,17 @@ function startReplay() {
   function playStep() {
     if (!state.playing) return;
     if (stepIdx >= state.doc.history.length) {
-      state.playing = false; state.replayStep = null; syncReplayButtons();
+      stopReplay(); state.replayStep = null;
       updateUI(); requestRender();
       if (state.followCamera) glideCameraTo(getFitCamera(), 620);
       toast('Replay complete — back to Live!'); return;
     }
     const entry = state.doc.history[stepIdx];
     const previewDoc = buildStateAtStep(state.doc, stepIdx + 1);
-    let ag = state.doc.agents.find((a) => a.id === entry.agentId);
+    let ag = replayAgents.get(entry.agentId);
     if (!ag && entry.agentId && entry.agentId !== 'human') {
-      ag = { id: entry.agentId, role: agentRoleFor(entry.agentId), color: agentColorFor(entry.agentId), cursor: { x: 0, y: 0, active: false } };
-      state.doc.agents.push(ag);
+      ag = historicalAgent(entry.agentId,{x:0,y:0,active:false});
+      replayAgents.set(ag.id,ag);
     }
     const activePath = ag ? ensureCursorPath(entry, previewDoc, ag.id) : null;
     const startTime = performance.now();
@@ -1664,6 +1596,7 @@ function stopReplay() {
   replayTimer = null;
   clearTimeout(replayStepTimer);
   replayStepTimer = null;
+  replayAgents.clear(); state.trails.clear();
   syncReplayButtons();
 }
 
@@ -2505,7 +2438,7 @@ function scheduleAutoAccept() {
 function applyShared(msg) {
   const check = validateDocument(msg.doc);
   if (!check.ok) throw Error('Invalid shared board');
-  reapplyLiveCursorsToDoc(check.document);
+  stopReplay();
   state.doc = check.document; state.replayStep = null; state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard();
   if (state.edgeFromId && !state.doc.nodes.some((n) => n.id === state.edgeFromId)) state.edgeFromId = null;
   sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.dirty = false; sync.dirtySource = null; sync.pending = null; sync.conflict = null;
@@ -2522,7 +2455,7 @@ function conflict(msg) {
   if (!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId === msg.storeId && msg.revision >= sync.revision) {
     const merged = mergeBoards(sync.baseDoc, state.doc, msg.doc);
     if (merged.ok) {
-      reapplyLiveCursorsToDoc(merged.document);
+      stopReplay(); state.replayStep = null;
       state.doc = merged.document; sync.storeId = msg.storeId; sync.revision = msg.revision;
       sync.baseDoc = structuredClone(msg.doc); sync.pending = null; sync.dirty = true; sync.generation++;
       persistLocal(); updateUI(); requestRender(); setSyncStatus('Merged concurrent edits', true);
@@ -2615,15 +2548,17 @@ function reconnect(immediate = false) {
 async function connectMCP(force = false) {
   if (!['127.0.0.1', 'localhost'].includes(location.hostname) || !['http:', 'https:'].includes(location.protocol)) return;
   if (!force && state.ws && (state.ws.readyState === WebSocket.CONNECTING || state.ws.readyState === WebSocket.OPEN)) return;
+  const generation = ++connectionGeneration;
   if (force && state.ws) {
     const prev = state.ws;
-    state.ws = null;
+    state.ws = null; sync.ready = false; sync.pending = null; clearPresence();
     try { prev.close(); } catch {}
   }
   try {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
     const session = await response.json();
+    if (generation !== connectionGeneration) return;
     if (session.service !== 'zeltra-bridge-v5' || typeof session.token !== 'string') throw Error('Invalid bridge');
     if(typeof session.version==='string'){window.ZeltraAI.version=session.version;const pill=document.querySelector('.version-pill');if(pill)pill.textContent='v'+session.version;}
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
@@ -2637,7 +2572,10 @@ async function connectMCP(force = false) {
       if (state.ws !== ws) return;
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'doc_update') receiveShared(msg);
+        if (msg.type === 'doc_update') {
+          if (msg.cursorSnapshot && presence.snapshot(msg.cursorSnapshot)) refreshPresence();
+          receiveShared(msg);
+        }
         else if (msg.type === 'conflict') {
           if (msg.requestId && sync.pending?.requestId !== msg.requestId) return;
           if (sync.storeId === msg.storeId && msg.revision < sync.revision) return;
@@ -2650,15 +2588,13 @@ async function connectMCP(force = false) {
           focusPlan(msg.planId || null);
           try { window.focus(); } catch {}
         } else if (msg.type === 'cursor_move') {
-          if (typeof msg.agentId === 'string' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
-            updateAgentCursorTarget(msg.agentId, msg.x, msg.y, { ts: msg.ts, role: msg.role, color: msg.color, label: msg.label, active: msg.active });
-          }
+          if (presence.serverMove(msg)) refreshPresence();
         }
       } catch (err) { toast('Bridge update rejected: ' + err.message); }
     };
     ws.onclose = () => {
       if (state.ws !== ws) return;
-      state.ws = null; sync.ready = false; sync.pending = null; cancelAutoAccept(); persistLocal();
+      state.ws = null; sync.ready = false; sync.pending = null; clearPresence(); cancelAutoAccept(); persistLocal();
       setSyncStatus(sync.conflict ? 'Sync conflict' : sync.dirty ? 'Offline draft' : 'Local Mode');
       reconnect();
     };
@@ -2666,13 +2602,13 @@ async function connectMCP(force = false) {
       if (state.ws !== ws) return;
       ws.close();
     };
-  } catch { sync.ready = false; setSyncStatus(sync.dirty ? 'Offline draft' : 'Local Mode'); reconnect(); }
+  } catch { if (generation !== connectionGeneration) return; sync.ready = false; clearPresence(); setSyncStatus(sync.dirty ? 'Offline draft' : 'Local Mode'); reconnect(); }
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     requestAuthoritativeSync();
-    if (cursorAnim.size) startCursorLoop();
+    refreshPresence();
   }
 });
 addEventListener('focus', () => requestAuthoritativeSync());
@@ -2785,6 +2721,7 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 window.ZeltraAI = {
   version: '0.4.1',
   getBoard: () => structuredClone(state.doc),
+  getLiveCursors: () => { presence.prune(); return Array.from(cursorAnim,([agentId,c])=>({agentId,x:c.targetX,y:c.targetY,role:c.role||agentRoleFor(agentId),color:c.color||agentColorFor(agentId),label:c.label||'',trailLength:c.trail.length})); },
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.selectedIds.clear(); state.selectedEdgeId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); },
   proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, materializeNode(node), opts); save(); updateUI(); requestRender(); return n.id; },
   proposeDiagram: (spec,opts) => { const graph=compileDiagram(spec,{existing:state.doc});const ids=graph.nodes.map(n=>proposeAddNode(state.doc,n,opts).id);graph.edges.forEach(e=>proposeAddEdge(state.doc,e,opts));save();updateUI();requestRender();return ids; },

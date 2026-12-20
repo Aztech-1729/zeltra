@@ -111,7 +111,7 @@ export async function discoverBridge(port){
 
 export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.4.1',workspaceView,launchWorkspace,humanTaskUpdate}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set(), liveCursors=new Map();
-  let store,session,lastLaunch=0;
+  let store,session,lastLaunch=0,cursorSeq=0,cursorTimer=null;
   const rootReal=fs.realpathSync(root);
   function allowed(req){
     const host=req.headers.host;
@@ -140,39 +140,57 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   const AGENT_ID_RE=/^[A-Za-z0-9_.:-]{1,48}$/;
   const HEX_COLOR_RE=/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
   const cleanText=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,max):undefined;
+  // Presence is transient and ordered independently of document revisions.
+  function cursorEvent(agentId,entry,now=Date.now()){
+    return {type:'cursor_move',agentId,...entry,serverNow:now};
+  }
+  function removeCursor(agentId,reason,now=Date.now()){
+    const prev=liveCursors.get(agentId);
+    if(!prev)return;
+    liveCursors.delete(agentId);
+    broadcast(cursorEvent(agentId,{x:prev.x,y:prev.y,ts:now,seq:++cursorSeq,active:false,reason},now));
+  }
+  function expireCursors(now=Date.now()){
+    for(const [id,cur] of liveCursors)if(now-cur.ts>=CURSOR_TTL_MS)removeCursor(id,'expired',now);
+  }
+  function scheduleCursorExpiry(){
+    clearTimeout(cursorTimer);cursorTimer=null;
+    if(!liveCursors.size)return;
+    const now=Date.now();
+    const next=Math.min(...Array.from(liveCursors.values(),c=>c.ts+CURSOR_TTL_MS));
+    cursorTimer=setTimeout(()=>{expireCursors();scheduleCursorExpiry();},Math.max(1,next-now));
+    cursorTimer.unref?.();
+  }
   function recordCursor(agentId,x,y,meta={}){
     const ts=Date.now();
-    for(const [k,v] of liveCursors)if(ts-v.ts>CURSOR_TTL_MS)liveCursors.delete(k);
+    expireCursors(ts);
     if(meta.active===false){
       liveCursors.delete(agentId);
-      return {ts,active:false};
+      scheduleCursorExpiry();
+      return {x,y,ts,seq:++cursorSeq,active:false,reason:'dismissed'};
     }
     const prev=liveCursors.get(agentId)||{};
     if(!liveCursors.has(agentId)&&liveCursors.size>=MAX_LIVE_CURSORS){
-      const oldest=liveCursors.keys().next().value;
-      if(oldest!==undefined)liveCursors.delete(oldest);
+      removeCursor(liveCursors.keys().next().value,'capacity',ts);
     }
-    liveCursors.delete(agentId);
-    const entry={
-      x,y,ts,active:true,
+    const entry={x,y,ts,seq:++cursorSeq,active:true,
       ...(meta.role!==undefined?{role:meta.role}:prev.role!==undefined?{role:prev.role}:{}),
       ...(meta.color!==undefined?{color:meta.color}:prev.color!==undefined?{color:prev.color}:{}),
       ...(meta.label!==undefined?{label:meta.label}:prev.label!==undefined?{label:prev.label}:{}),
     };
+    liveCursors.delete(agentId);
     liveCursors.set(agentId,entry);
+    scheduleCursorExpiry();
     return entry;
   }
-  function sendActiveCursors(socket){
-    if(!liveCursors.size)return;
+  function sendPresenceSync(socket,extra={}){
     const now=Date.now();
-    for(const [agentId,cur] of liveCursors){
-      if(now-cur.ts>CURSOR_TTL_MS||cur.active===false){liveCursors.delete(agentId);continue;}
-      const msg={type:'cursor_move',agentId,x:cur.x,y:cur.y,ts:cur.ts,active:true};
-      if(cur.role)msg.role=cur.role;
-      if(cur.color)msg.color=cur.color;
-      if(cur.label)msg.label=cur.label;
-      send(socket,msg);
-    }
+    expireCursors(now);scheduleCursorExpiry();
+    const cursors=Array.from(liveCursors,([id,cur])=>cursorEvent(id,cur,now));
+    // Atomic authoritative presence, including the empty case. Legacy clients
+    // still receive the individual replay messages; new clients ignore duplicates.
+    send(socket,snapshot({...extra,cursorSnapshot:{seq:cursorSeq,serverNow:now,cursors}}));
+    for(const msg of cursors)send(socket,msg);
   }
   function broadcast(obj){
     if(!pruneClients())return;
@@ -219,11 +237,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         active:args.active!==false,
       };
       const entry=recordCursor(args.agentId,args.x,args.y,meta);
-      const msg={type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y,ts:entry.ts,active:entry.active};
-      if(entry.role)msg.role=entry.role;
-      if(entry.color)msg.color=entry.color;
-      if(entry.label)msg.label=entry.label;
-      broadcast(msg);
+      broadcast(cursorEvent(args.agentId,entry));
       return JSON.stringify({ok:true,agentId:args.agentId,active:entry.active,...(entry.role?{role:entry.role}:{}),...(entry.color?{color:entry.color}:{})});
     }
     const doc=structuredClone(current.doc);
@@ -332,7 +346,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }
       const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
       socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
-      clients.add(socket);socket.setNoDelay(true);socket.setKeepAlive(true,30000);send(socket,snapshot());sendActiveCursors(socket);
+      clients.add(socket);socket.setNoDelay(true);socket.setKeepAlive(true,30000);sendPresenceSync(socket);
       const decoder=createFrameDecoder(raw=>{
         let msg;
         try{
@@ -341,11 +355,10 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
             store.replace(msg.doc,msg.revision,msg.storeId);
             broadcast(snapshot({requestId:safeId(msg.requestId),clientId:safeId(msg.clientId)}));
           }else if(msg.type==='cursor_move'&&validCursor(msg)&&store.get().doc.agents.some(a=>a.id===msg.agentId)){
-            const ts=recordCursor(msg.agentId,msg.x,msg.y);
-            broadcast({type:'cursor_move',agentId:msg.agentId,x:msg.x,y:msg.y,ts});
+            const entry=recordCursor(msg.agentId,msg.x,msg.y);
+            broadcast(cursorEvent(msg.agentId,entry));
           }else if(msg.type==='sync_request'){
-            send(socket,snapshot({requestId:safeId(msg.requestId)}));
-            sendActiveCursors(socket);
+            sendPresenceSync(socket,{requestId:safeId(msg.requestId)});
           }else throw fail('Unsupported bridge message');
         }catch(err){send(socket,{type:err.status===409?'conflict':'error',error:err.message,requestId:safeId(msg?.requestId),...(err.status===409?store.get():{})});}
       },(op,data)=>{
@@ -370,6 +383,6 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }catch(err){server.closeAllConnections?.();server.close();throw err;}
     },
     call,
-    close(){packJobs?.close();for(const s of clients)s.destroy();clients.clear();liveCursors.clear();server.closeAllConnections?.();server.close();}
+    close(){clearTimeout(cursorTimer);cursorTimer=null;packJobs?.close();for(const s of clients)s.destroy();clients.clear();liveCursors.clear();server.closeAllConnections?.();server.close();}
   };
 }
