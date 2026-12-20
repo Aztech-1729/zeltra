@@ -112,47 +112,108 @@ export function createDocument(overrides = {}) {
   };
 }
 
+const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const idOK = (v) => typeof v === 'string' && v.length > 0 && v.length <= 256;
+const coord = (v) => Number.isFinite(v) && Math.abs(v) <= 1e6;
+const point = (v) => object(v) && coord(v.x) && coord(v.y);
+const color = (v) => typeof v === 'string' && /^(?:#[0-9a-f]{3,8}|[a-z]{1,32}|rgba?\([\d., %]+\)|hsla?\([\d., %]+\))$/i.test(v);
+const textOK = (v) => typeof v === 'string' && v.length <= 100000;
+const actions = new Set(['create_node','update_node','delete_node','create_edge','update_edge','delete_edge','propose_add','propose_edit','propose_delete','resolve_accept','resolve_reject','spatial_prompt']);
+
 export function validateDocument(input) {
   const errors = [];
-  if (!input || typeof input !== 'object') {
-    return { ok: false, errors: ['Document must be a JSON object.'] };
+  const bad = (p, why) => { if (errors.length < 100) errors.push(p + ': ' + why); };
+  if (!object(input)) return { ok: false, errors: ['Document must be a JSON object.'] };
+  if (input.schemaVersion !== undefined && input.schemaVersion !== SCHEMA_VERSION) bad('schemaVersion','unsupported version');
+  if (input.boardId !== undefined && !idOK(input.boardId)) bad('boardId','invalid id');
+  if (input.title !== undefined && !textOK(input.title)) bad('title','invalid text');
+  for (const key of ['nodes','edges','agents','spatialPrompts','history']) {
+    if (input[key] !== undefined && (!Array.isArray(input[key]) || input[key].length > 50000)) bad(key,'expected bounded array');
   }
-  if (input.schemaVersion !== undefined && input.schemaVersion !== SCHEMA_VERSION) {
-    errors.push(`Unsupported schemaVersion "${input.schemaVersion}" (expected "${SCHEMA_VERSION}").`);
-  }
-  if (input.nodes !== undefined && !Array.isArray(input.nodes)) {
-    errors.push('"nodes" must be an array.');
-  }
-  if (input.edges !== undefined && !Array.isArray(input.edges)) {
-    errors.push('"edges" must be an array.');
-  }
-  const nodeIds = new Set();
-  if (Array.isArray(input.nodes)) {
-    input.nodes.forEach((n, i) => {
-      if (!n || typeof n !== 'object') return errors.push(`nodes[${i}] must be an object.`);
-      if (!n.id) errors.push(`nodes[${i}] is missing "id".`);
-      else nodeIds.add(n.id);
-      if (n.kind && !NODE_KINDS.includes(n.kind)) errors.push(`nodes[${i}].kind "${n.kind}" is invalid.`);
-      if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) errors.push(`nodes[${i}] requires numeric x and y.`);
-      if (n.diff?.state && !DIFF_STATES.includes(n.diff.state)) errors.push(`nodes[${i}].diff.state "${n.diff.state}" is invalid.`);
-    });
-  }
-  if (Array.isArray(input.edges)) {
-    input.edges.forEach((e, i) => {
-      if (!e || typeof e !== 'object') return errors.push(`edges[${i}] must be an object.`);
-      if (!e.from || !e.to) errors.push(`edges[${i}] requires "from" and "to" node ids.`);
-      if (e.routing && !EDGE_ROUTINGS.includes(e.routing)) errors.push(`edges[${i}].routing "${e.routing}" is invalid.`);
-      if (e.diff?.state && !DIFF_STATES.includes(e.diff.state)) errors.push(`edges[${i}].diff.state "${e.diff.state}" is invalid.`);
-    });
-  }
+  const arr = (key) => Array.isArray(input[key]) ? input[key] : [];
+  const checkStyle = (s, p) => {
+    if (s === undefined) return;
+    if (!object(s)) return bad(p,'expected object');
+    for (const k of ['fill','stroke']) if (s[k] !== undefined && !color(s[k])) bad(p+'.'+k,'invalid color');
+    for (const [k,min,max] of [['strokeWidth',0,100],['roughness',0,10],['opacity',0,100],['fontSize',1,500]]) {
+      if (s[k] !== undefined && (!Number.isFinite(s[k]) || s[k] < min || s[k] > max)) bad(p+'.'+k,'outside allowed range');
+    }
+    for (const [k,values] of [['strokeStyle',['solid','dashed','dotted']],['fillStyle',['solid','sketch','cross']],['fontStyle',['hand','sans','code']]]) {
+      if (s[k] !== undefined && !values.includes(s[k])) bad(p+'.'+k,'unsupported value');
+    }
+  };
+  const checkDiff = (d,p) => {
+    if (d === undefined) return;
+    if (!object(d)) return bad(p,'expected object');
+    if (d.state !== undefined && !DIFF_STATES.includes(d.state)) bad(p+'.state','invalid state');
+    for (const k of ['proposedBy','reason','diffGroupId']) if (d[k] != null && !textOK(d[k])) bad(p+'.'+k,'invalid text');
+    if (d.previous != null) {
+      if (!object(d.previous)) bad(p+'.previous','expected object');
+      else {
+        const allowed = ['kind','x','y','w','h','label','points','seed','style','from','to','routing'];
+        if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
+        checkItem(d.previous,p+'.previous',true);
+      }
+    }
+  };
+  const checkItem = (n,p,partial=false) => {
+    if (!object(n)) return bad(p,'expected object');
+    if ((!partial || n.id !== undefined) && !idOK(n.id)) bad(p+'.id','invalid id');
+    if (n.kind !== undefined && !NODE_KINDS.includes(n.kind)) bad(p+'.kind','invalid node kind');
+    for (const k of ['x','y']) if (n[k] !== undefined && !coord(n[k])) bad(p+'.'+k,'invalid coordinate');
+    for (const k of ['w','h']) if (n[k] !== undefined && (!coord(n[k]) || n[k] <= 0 || n[k] > 50000)) bad(p+'.'+k,'invalid size');
+    if (n.label !== undefined && !textOK(n.label)) bad(p+'.label','invalid text');
+    if (n.points !== undefined && (!Array.isArray(n.points) || n.points.length > 50000 || !n.points.every(point))) bad(p+'.points','invalid points');
+    if (n.seed !== undefined && !Number.isFinite(n.seed)) bad(p+'.seed','invalid seed');
+    if (n.routing !== undefined && !EDGE_ROUTINGS.includes(n.routing)) bad(p+'.routing','invalid routing');
+    for (const k of ['from','to']) if (n[k] !== undefined && !idOK(n[k])) bad(p+'.'+k,'invalid endpoint');
+    checkStyle(n.style,p+'.style');
+    if (!partial) checkDiff(n.diff,p+'.diff');
+  };
+  const ids = new Set(), nodeIds = new Set();
+  const unique = (n,p) => {
+    if (!idOK(n?.id)) return;
+    if (ids.has(n.id)) bad(p+'.id','duplicate id');
+    ids.add(n.id);
+  };
+  arr('nodes').forEach((n,i) => {
+    const p='nodes['+i+']'; checkItem(n,p); if (!object(n)) return;
+    unique(n,p); nodeIds.add(n.id);
+    if (!coord(n.x) || !coord(n.y)) bad(p,'requires numeric x and y');
+  });
+  arr('edges').forEach((e,i) => {
+    const p='edges['+i+']'; checkItem(e,p); if (!object(e)) return;
+    unique(e,p);
+    if (!nodeIds.has(e.from) || !nodeIds.has(e.to)) bad(p,'dangling node reference');
+  });
+  const agentIds = new Set();
+  arr('agents').forEach((a,i) => {
+    const p='agents['+i+']';
+    if (!object(a) || !idOK(a.id) || agentIds.has(a.id) || !textOK(a.role) || !color(a.color) || !point(a.cursor) || typeof a.cursor.active !== 'boolean') bad(p,'invalid or duplicate agent');
+    else agentIds.add(a.id);
+  });
+  const promptIds = new Set();
+  arr('spatialPrompts').forEach((a,i) => {
+    if (!object(a) || !idOK(a.id) || promptIds.has(a.id) || !point(a.bounds) || !coord(a.bounds.w) || !coord(a.bounds.h) || a.bounds.w < 0 || a.bounds.h < 0 || !Array.isArray(a.targetIds) || !a.targetIds.every(idOK) || !textOK(a.instruction) || !['pending','resolved','dismissed'].includes(a.status) || (a.loopPoints !== undefined && (!Array.isArray(a.loopPoints) || !a.loopPoints.every(point)))) bad('spatialPrompts['+i+']','invalid prompt');
+    else promptIds.add(a.id);
+  });
+  arr('history').forEach((h,i) => {
+    const p='history['+i+']';
+    if (!object(h) || h.step !== i+1 || !Number.isFinite(h.ts) || !idOK(h.agentId) || !idOK(h.targetId) || !actions.has(h.action) || !object(h.patch) || (h.reason !== undefined && !textOK(h.reason)) || (h.cursorPath !== undefined && (!Array.isArray(h.cursorPath) || !h.cursorPath.every(q=>point(q)&&Number.isFinite(q.t))))) return bad(p,'invalid history event');
+    if (h.patch.kind !== undefined && !['node','edge','spatialPrompt'].includes(h.patch.kind)) bad(p+'.patch','invalid kind');
+    if (h.patch.kind !== 'spatialPrompt') {
+      if (h.patch.before != null) checkItem(h.patch.before,p+'.patch.before',true);
+      if (h.patch.after != null) checkItem(h.patch.after,p+'.patch.after',true);
+    }
+  });
+  if (input.viewport !== undefined && (!point(input.viewport) || !Number.isFinite(input.viewport.zoom) || input.viewport.zoom <= 0)) bad('viewport','invalid viewport');
   if (errors.length) return { ok: false, errors };
-  return { ok: true, errors: [], document: createDocument(input) };
+  try { return { ok: true, errors: [], document: createDocument(input) }; }
+  catch { return { ok: false, errors: ['Document cannot be normalized.'] }; }
 }
 
 export function normalizeDocument(input) {
   const res = validateDocument(input);
-  if (!res.ok) {
-    throw new Error(`Invalid .zeltra.json: ${res.errors.join(' ')}`);
-  }
+  if (!res.ok) throw new Error('Invalid .zeltra.json: ' + res.errors.join(' '));
   return res.document;
 }
