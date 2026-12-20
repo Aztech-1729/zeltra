@@ -15,6 +15,7 @@ export function materializeNode(n,registry=local,{infer=true}={}){
   if(!component&&infer&&typeof n.label==='string'&&!['frame','image','freehand','text','sticky'].includes(n.kind)){
     const name=n.label.trim().split(/\s*(?:\n|\(| — | – )/)[0];
     found=registry.exact(name,category);
+    if(!found?.entry&&found?.match!=='ambiguous')found=registry.exact(name.replace(/\s+(?:primary|secondary|replica|cache|database|db|service|cluster|instance)(?:\s.*)?$/i,''),category);
   }
   if(found?.entry)return nodeFromComponent(found.entry,{...partial,...(found.match==='generic'?{label:partial.label||component}:{} )});
   return partial;
@@ -34,6 +35,7 @@ export function compileDiagram(spec,{registry=local,existing={nodes:[],edges:[]}
   }
   const edges=spec.edges.map(e=>{
     if(!e||typeof e.from!=='string'||typeof e.to!=='string')throw Error('Invalid diagram edge');
+    for(const port of ['fromPort','toPort'])if(e[port]!==undefined&&!['north','east','south','west'].includes(e[port]))throw Error('Invalid connection port: '+e[port]);
     const from=mapping.get(e.from)||e.from,to=mapping.get(e.to)||e.to;
     if(!known.has(from)||!known.has(to))throw Error('Dangling edge: '+e.from+' -> '+e.to);
     const id=e.id?prefix+e.id:generateId('edge');if(ids.has(id))throw Error('Duplicate edge ID: '+id);ids.add(id);

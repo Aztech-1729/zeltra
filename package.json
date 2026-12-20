@@ -18,8 +18,9 @@
     "demo": "node scripts/live-agent-demo.js",
     "bench": "node scripts/bench.js",
     "pack:mcp": "npm pack --workspace=packages/mcp-server --dry-run",
-    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js packages/engine/interop.test.js",
-    "test:packed": "node scripts/test-packed.js"
+    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js packages/engine/interop.test.js packages/components/test.js",
+    "test:packed": "node scripts/test-packed.js",
+    "assets": "node packages/mcp-server/bin/zeltra-mcp.js --assets"
   },
   "engines": {
     "node": ">=20.0.0"

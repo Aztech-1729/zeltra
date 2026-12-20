@@ -13,6 +13,7 @@ import {
   exportMermaid,
   exportToPNG,
   exportToSVG,
+  exportAssetNotices,
   findNodesInBounds,
   getDocumentBounds,
   getPendingDiffs,
@@ -66,7 +67,6 @@ if (toolbar && !('focusGroup' in HTMLElement.prototype)) {
     if (items.includes(target)) items.forEach((b) => (b.tabIndex = b === target ? 0 : -1));
   });
   toolbar.addEventListener('keydown', (e) => {
-  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();studio?.open('components');document.getElementById('component-query')?.focus();return;}
     const i = items.indexOf(document.activeElement);
     if (i === -1) return;
     let n = -1;
@@ -1845,6 +1845,7 @@ const exportBg = () => document.getElementById('export-bg-check')?.checked ?? tr
 document.getElementById('exp-json').addEventListener('click', () => { download(JSON.stringify(state.doc, null, 2), `${state.doc.boardId}.zeltra.json`, 'application/json'); toast('Exported .zeltra.json'); });
 document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark(), withBackground: exportBg() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
 document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark(), withBackground: exportBg() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
+document.getElementById('exp-credits').addEventListener('click',()=>{download(exportAssetNotices(state.doc),state.doc.boardId+'-asset-credits.txt','text/plain');toast('Exported asset credits');});
 document.getElementById('exp-mermaid').addEventListener('click', () => { download(exportMermaid(state.doc), state.doc.boardId + '.mmd', 'text/plain'); toast('Exported Mermaid flowchart'); });
 document.getElementById('exp-excalidraw').addEventListener('click', () => { download(JSON.stringify(exportExcalidraw(state.doc), null, 2), state.doc.boardId + '.excalidraw', 'application/json'); toast('Exported Excalidraw scene'); });
 document.getElementById('exp-webm').addEventListener('click', () => { document.getElementById('export-dialog').close(); exportReplayVideo(); });
@@ -1927,6 +1928,7 @@ cmdInput?.addEventListener('keydown', (e) => {
 
 // Comprehensive Keyboard Shortcuts
 addEventListener('keydown', (e) => {
+  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();studio?.open('components');document.getElementById('component-query')?.focus();return;}
   if (document.activeElement?.matches('input, textarea') || state.editingTarget) return;
   if (e.code === 'Space' && !state.spacePressed) { state.spacePressed = true; viewport.dataset.tool = 'hand'; return; }
 
