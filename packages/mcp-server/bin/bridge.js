@@ -168,7 +168,10 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       let real;
       try{real=fs.realpathSync(path.resolve(rootReal,relative));}catch{return json(res,404,{error:'Not found'});}
       const within=path.relative(rootReal,real);
-      if(within.startsWith('..')||path.isAbsolute(within)||!['web','schema','engine'].includes(within.split(path.sep)[0])||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
+      const publicComponentModules=new Set(['catalog.js','core.js','diagram.js','layout.js','templates.js']);
+      const actualParts=within.split(path.sep);
+      const publicRoot=['web','schema','engine'].includes(actualParts[0])||(actualParts[0]==='components'&&actualParts.length===2&&publicComponentModules.has(actualParts[1]));
+      if(within.startsWith('..')||path.isAbsolute(within)||!publicRoot||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
       const type=mime[path.extname(real).toLowerCase()];
       if(!type)return json(res,404,{error:'Not found'});
       res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',

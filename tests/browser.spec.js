@@ -49,6 +49,8 @@ test('browser and MCP synchronize; agent cannot approve its own change',async({b
   try{
     const p=await c1.newPage(),q=await c2.newPage();
     const errors=[];p.on('pageerror',e=>errors.push(e.message));q.on('pageerror',e=>errors.push(e.message));
+    p.on('console',m=>{if(m.type()==='error')console.error('browser:',m.text());});
+    p.on('response',r=>{if(r.status()>=400)console.error('HTTP',r.status(),r.url());});
     await p.goto(url);await q.goto(url);await live(p);await live(q);
     await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'browser-test',title:'Browser test',nodes:[],edges:[],history:[],spatialPrompts:[]}));
     await expect.poll(async()=>(await read()).boardId).toBe('browser-test');
