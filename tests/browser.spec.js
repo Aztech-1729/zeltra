@@ -318,6 +318,8 @@ test('live project workspace tracks agent and human completion across tabs; MCP 
     await w.locator('#save-task').click();
     await expect(w.locator('#percent')).toHaveText('67%');
     await expect(w.locator('[data-task-id="'+uiId+'"]')).toContainText('Human update: Human verified browser output');
+    const exported=await tool('export_project_plan',{planId,format:'markdown'});expect(exported.status).toBe(200);expect(exported.body.text).toContain('- [x]');
+    const downloadPromise=w.waitForEvent('download');await w.locator('#download-plan').click();const download=await downloadPromise;expect(download.suggestedFilename()).toBe('plan-app-release.md');await download.saveAs(testInfo.outputPath('workspace-checklist.md'));
     await w.screenshot({path:testInfo.outputPath('workspace-checklist.png')});
     await w.locator('#view-board').click();await expect(w.locator('#board-image')).toBeVisible();
     await expect.poll(()=>w.locator('#board-image').evaluate(i=>i.naturalWidth)).toBeGreaterThan(0);

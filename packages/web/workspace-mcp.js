@@ -25,7 +25,7 @@
     if(event.source!==window.parent||disposed||!event.data||event.data.jsonrpc!=='2.0')return;
     if(hostOrigin!=='*'&&event.origin!==hostOrigin)return;
     const m=event.data;
-    if(m.id!==undefined&&pending.has(m.id)&&(Object.hasOwn(m,'result')||Object.hasOwn(m,'error'))){const p=pending.get(m.id);pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.reject(Error(m.error.message||'MCP host error'));else p.resolve(m.result);return;}
+    if(m.id!==undefined&&pending.has(m.id)&&(Object.hasOwn(m,'result')||Object.hasOwn(m,'error'))){const p=pending.get(m.id);if(!initialized&&event.origin!=='null'&&event.origin)hostOrigin=event.origin;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.reject(Error(m.error.message||'MCP host error'));else p.resolve(m.result);return;}
     if(!initialized)return;
     try{
       if(m.method==='ui/notifications/tool-input')ui.initial(m.params?.arguments);

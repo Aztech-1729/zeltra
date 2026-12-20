@@ -2236,7 +2236,7 @@ function smartStyleBoard(){
 function layoutStudioBoard(){
   if(!canEdit())return;
   const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
-  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&!n.workflow&&!n.id.startsWith('typed:')&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
   if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
   try{
     const selected=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!selected.has(n.id));
@@ -2251,7 +2251,7 @@ function layoutStudioBoard(){
 function polishStudioDiagram(){
   if(!canEdit())return;
   const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
-  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&!n.workflow&&!n.id.startsWith('typed:')&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
   if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
   try{
     const ids=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!ids.has(n.id));

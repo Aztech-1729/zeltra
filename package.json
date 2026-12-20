@@ -25,7 +25,8 @@
     "test:public-npm": "node scripts/test-public-npm.js",
     "assets:index": "node scripts/build-native-index.js",
     "postinstall": "npm run assets:index",
-    "test:native-assets": "node scripts/bench-native-assets.js"
+    "test:native-assets": "node scripts/bench-native-assets.js",
+    "bench:workspace": "node scripts/bench-workspace.js"
   },
   "engines": {
     "node": ">=20.0.0"

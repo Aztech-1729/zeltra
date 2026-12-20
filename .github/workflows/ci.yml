@@ -53,6 +53,15 @@ jobs:
         run: npm run test:packed
         env:
           ZELTRA_TEST_MINIMAL_ASSETS: '0'
+      - name: Benchmark native diagrams and large-board selection
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run bench:workspace
+      - name: Upload benchmark fixtures and report
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeltra-diagram-benchmarks
+          path: test-results/diagram-benchmarks/
       - name: Verify MCP server stdio JSON-RPC handshake
         shell: bash
         run: |
@@ -106,4 +115,5 @@ jobs:
             test-results/**/professional-*.png
             test-results/**/professional-*.svg
             test-results/**/workspace-*.png
+            test-results/**/workspace-*.md
           if-no-files-found: ignore
