@@ -251,6 +251,11 @@ function persistLocal() {
 function setSyncStatus(text, online = false) {
   document.getElementById('mcp-dot').classList.toggle('online', online);
   document.getElementById('mcp-text').textContent = text;
+  const pill = document.getElementById('studio-sync-pill');
+  if (pill) {
+    pill.textContent = sync.conflict ? 'CONFLICT' : online ? 'LOCAL LIVE' : 'OFFLINE';
+    pill.classList.toggle('online', online && !sync.conflict);
+  }
   for (const id of ['menu-use-shared', 'menu-publish-draft']) document.getElementById(id).hidden = !sync.conflict;
 }
 
