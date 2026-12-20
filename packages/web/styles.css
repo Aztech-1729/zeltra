@@ -1241,6 +1241,11 @@ body.studio-library-open .timeline-bar{left:calc((100vw - min(370px,31vw) + 72px
   }
 }
 
+.speed-btn[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 45%, transparent);
+}
 .conflict-bar {
   position: fixed;
   top: 72px;

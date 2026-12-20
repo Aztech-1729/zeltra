@@ -98,6 +98,8 @@ const tlScrubber = document.getElementById('tl-scrubber');
 const tlMeta = document.getElementById('tl-meta');
 const tlPlayBtn = document.getElementById('tl-play');
 const tlSpeedBtn = document.getElementById('tl-speed');
+const tlFollowBtn = document.getElementById('tl-follow');
+const replayPlayDrawerBtn = document.getElementById('btn-replay-play');
 const sideDrawer = document.getElementById('side-drawer');
 const drawerToggle = document.getElementById('drawer-toggle');
 const inspector = document.getElementById('inspector');
@@ -144,6 +146,7 @@ const state = {
   spacePressed: false,
   replayStep: null, // null = live head
   playing: false,
+  followCamera: true,
   speed: 1, // 1, 3, or 0 (instant)
   trails: new Map(),
   pendingLoop: null,
@@ -499,7 +502,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-function fitBoard(targetNodes = null) {
+function getFitCamera(targetNodes = null) {
   const subset = targetNodes && targetNodes.length ? { nodes: targetNodes } : state.doc;
   const b = getDocumentBounds(subset, 72);
   const leftPad = !inspector.classList.contains('hidden') && innerWidth > 900 ? 305 : innerWidth>760?84:32;
@@ -510,9 +513,101 @@ function fitBoard(targetNodes = null) {
   const availH = Math.max(200, innerHeight - topPad - botPad);
   const zoom = Math.max(0.15, Math.min(1.25, Math.min(availW / b.w, availH / b.h)));
   const shiftX = (leftPad - rightPad) / 2;
-  state.camera = { x: b.x + b.w / 2 - shiftX / zoom, y: b.y + b.h / 2 - ((topPad - botPad) / 2) / zoom, zoom };
-  document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
+  return { x: b.x + b.w / 2 - shiftX / zoom, y: b.y + b.h / 2 - ((topPad - botPad) / 2) / zoom, zoom };
+}
+
+function fitBoard(targetNodes = null) {
+  const cam = getFitCamera(targetNodes);
+  state.camera = cam;
+  document.getElementById('zoom-val').textContent = `${Math.round(cam.zoom * 100)}%`;
   requestRender();
+}
+
+function getReplayStepCamera(entry, activeDoc, fallbackPt = null) {
+  const nodes = activeDoc?.nodes || [];
+  const edges = activeDoc?.edges || [];
+  const targetId = entry?.targetId;
+  const edge = targetId ? edges.find((e) => e.id === targetId) : null;
+  let focusNodes = [];
+  if (edge) {
+    const a = nodes.find((n) => n.id === edge.from);
+    const b = nodes.find((n) => n.id === edge.to);
+    if (a) focusNodes.push(a);
+    if (b) focusNodes.push(b);
+  } else if (targetId) {
+    const n = nodes.find((x) => x.id === targetId);
+    if (n) focusNodes.push(n);
+  }
+  if (!focusNodes.length) {
+    const snap = entry?.patch?.after || entry?.patch?.before;
+    if (snap && Number.isFinite(snap.x) && Number.isFinite(snap.y)) {
+      focusNodes.push({ x: snap.x, y: snap.y, w: Number.isFinite(snap.w) ? snap.w : 200, h: Number.isFinite(snap.h) ? snap.h : 100 });
+    }
+  }
+  const leftPad = !inspector.classList.contains('hidden') && innerWidth > 900 ? 305 : innerWidth > 760 ? 96 : 36;
+  const rightPad = studio?.isOpen() && innerWidth > 760 ? Math.min(385, innerWidth * 0.32) : sideDrawer.classList.contains('hidden') ? 48 : 350;
+  const topPad = 148;
+  const botPad = 104;
+  const availW = Math.max(240, innerWidth - leftPad - rightPad);
+  const availH = Math.max(200, innerHeight - topPad - botPad);
+  const shiftX = (leftPad - rightPad) / 2;
+  const shiftY = (topPad - botPad) / 2;
+
+  if (focusNodes.length) {
+    const b = getDocumentBounds({ nodes: focusNodes }, focusNodes.length > 1 ? 120 : 180);
+    const rawZoom = Math.min(availW / Math.max(120, b.w), availH / Math.max(100, b.h));
+    const zoom = Math.max(0.28, Math.min(focusNodes.length > 1 ? 0.92 : 0.98, rawZoom));
+    let cx = b.x + b.w / 2;
+    let cy = b.y + b.h / 2;
+    if (fallbackPt && Number.isFinite(fallbackPt.x) && Number.isFinite(fallbackPt.y)) {
+      cx = cx * 0.78 + fallbackPt.x * 0.22;
+      cy = cy * 0.78 + fallbackPt.y * 0.22;
+    }
+    return { x: cx - shiftX / zoom, y: cy - shiftY / zoom, zoom };
+  }
+  if (fallbackPt && Number.isFinite(fallbackPt.x) && Number.isFinite(fallbackPt.y)) {
+    const zoom = 0.78;
+    return { x: fallbackPt.x - shiftX / zoom, y: fallbackPt.y - shiftY / zoom, zoom };
+  }
+  return getFitCamera();
+}
+
+function lerpCamera(target, alpha) {
+  if (!target) return;
+  const z = state.camera.zoom + (target.zoom - state.camera.zoom) * alpha;
+  const x = state.camera.x + (target.x - state.camera.x) * alpha;
+  const y = state.camera.y + (target.y - state.camera.y) * alpha;
+  if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+    state.camera.x = x;
+    state.camera.y = y;
+    state.camera.zoom = z;
+    document.getElementById('zoom-val').textContent = `${Math.round(z * 100)}%`;
+  }
+}
+
+let cameraGlideRAF = null;
+function glideCameraTo(target, duration = 480) {
+  cancelAnimationFrame(cameraGlideRAF);
+  if (!target) return;
+  const start = { ...state.camera };
+  const t0 = performance.now();
+  function step(now) {
+    if (state.playing) return;
+    const p = Math.min(1, (now - t0) / duration);
+    const e = 1 - Math.pow(1 - p, 3);
+    state.camera.x = start.x + (target.x - start.x) * e;
+    state.camera.y = start.y + (target.y - start.y) * e;
+    state.camera.zoom = start.zoom + (target.zoom - start.zoom) * e;
+    document.getElementById('zoom-val').textContent = `${Math.round(state.camera.zoom * 100)}%`;
+    requestRender();
+    if (p < 1) cameraGlideRAF = requestAnimationFrame(step);
+  }
+  cameraGlideRAF = requestAnimationFrame(step);
+}
+
+function setFollowCamera(enabled) {
+  state.followCamera = Boolean(enabled);
+  if (tlFollowBtn) tlFollowBtn.setAttribute('aria-pressed', String(state.followCamera));
 }
 
 function updateGrid() {
@@ -1402,43 +1497,65 @@ document.getElementById('btn-reject-all').addEventListener('click', () => {
 // Replay Loop
 let replayTimer = null;
 let replayStepTimer = null;
+function syncReplayButtons() {
+  tlPlayBtn.textContent = state.playing ? '⏸' : '▶';
+  tlPlayBtn.setAttribute('aria-label', state.playing ? 'Pause replay' : 'Play replay');
+  if (replayPlayDrawerBtn) replayPlayDrawerBtn.textContent = state.playing ? 'Pause Replay' : 'Play Live Replay';
+}
 function startReplay() {
   if (!state.doc.history.length) return;
   stopReplay();
+  cancelAnimationFrame(cameraGlideRAF);
   if (state.speed === 0) {
-    state.replayStep = null; state.playing = false; tlPlayBtn.textContent = '▶';
-    updateUI(); requestRender(); return;
+    state.replayStep = null; state.playing = false; syncReplayButtons();
+    updateUI(); fitBoard(); return;
   }
-  state.playing = true; tlPlayBtn.textContent = '⏸';
+  state.playing = true;
+  setFollowCamera(true);
+  syncReplayButtons();
   let stepIdx = state.replayStep !== null && state.replayStep < state.doc.history.length ? state.replayStep : 0;
   state.trails.clear(); hideReviewCard();
-  const stepDuration = state.speed === 3 ? 280 : 720;
+  const stepDuration = state.speed === 3 ? 300 : 720;
 
   function playStep() {
     if (!state.playing) return;
     if (stepIdx >= state.doc.history.length) {
-      state.playing = false; state.replayStep = null; tlPlayBtn.textContent = '▶';
-      updateUI(); requestRender(); toast('Replay complete — back to Live!'); return;
+      state.playing = false; state.replayStep = null; syncReplayButtons();
+      updateUI(); requestRender();
+      if (state.followCamera) glideCameraTo(getFitCamera(), 620);
+      toast('Replay complete — back to Live!'); return;
     }
     const entry = state.doc.history[stepIdx];
+    const previewDoc = buildStateAtStep(state.doc, stepIdx + 1);
     const ag = state.doc.agents.find((a) => a.id === entry.agentId);
     const startTime = performance.now();
+    let lastFrame = startTime;
+    const stepCamBase = getReplayStepCamera(entry, previewDoc);
     function frame(now) {
       if (!state.playing) return;
+      const dt = Math.min(80, Math.max(8, now - lastFrame));
+      lastFrame = now;
       const p = Math.min(1, (now - startTime) / stepDuration);
+      let cursorPt = null;
       if (ag && entry.cursorPath?.length) {
-        const pt = interpolateCursor(entry.cursorPath, p);
-        if (pt) {
-          ag.cursor = { x: pt.x, y: pt.y, active: true };
+        cursorPt = interpolateCursor(entry.cursorPath, p);
+        if (cursorPt) {
+          ag.cursor = { x: cursorPt.x, y: cursorPt.y, active: true };
           const arr = state.trails.get(ag.id) || [];
-          arr.push({ x: pt.x, y: pt.y });
-          if (arr.length > 18) arr.shift();
+          arr.push({ x: cursorPt.x, y: cursorPt.y });
+          if (arr.length > 24) arr.shift();
           state.trails.set(ag.id, arr);
         }
       }
+      if (state.followCamera) {
+        const target = cursorPt ? getReplayStepCamera(entry, previewDoc, cursorPt) : stepCamBase;
+        // Exponential frame-rate independent camera follow (smooth zoom in/out + pan)
+        const alpha = 1 - Math.exp(-(state.speed === 3 ? 9.5 : 5.2) * (dt / 1000));
+        lerpCamera(target, alpha);
+      }
       requestRender();
       if (p < 1) replayTimer = requestAnimationFrame(frame);
-      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); replayStepTimer = setTimeout(playStep, state.speed === 3 ? 40 : 120); }
+      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); replayStepTimer = setTimeout(playStep, state.speed === 3 ? 45 : 140); }
     }
     replayTimer = requestAnimationFrame(frame);
   }
@@ -1451,7 +1568,7 @@ function stopReplay() {
   replayTimer = null;
   clearTimeout(replayStepTimer);
   replayStepTimer = null;
-  tlPlayBtn.textContent = '▶';
+  syncReplayButtons();
 }
 
 tlPlayBtn.addEventListener('click', () => (state.playing ? stopReplay() : startReplay()));
@@ -1459,13 +1576,27 @@ tlScrubber.addEventListener('input', () => {
   stopReplay();
   const v = Number(tlScrubber.value);
   state.replayStep = v >= state.doc.history.length ? null : v;
-  hideReviewCard(); updateUI(); requestRender();
+  hideReviewCard(); updateUI();
+  if (state.followCamera && v > 0 && v < state.doc.history.length) {
+    const entry = state.doc.history[v - 1];
+    glideCameraTo(getReplayStepCamera(entry, buildStateAtStep(state.doc, v)), 260);
+  } else if (state.followCamera && v >= state.doc.history.length) {
+    glideCameraTo(getFitCamera(), 320);
+  }
+  requestRender();
 });
 tlSpeedBtn.addEventListener('click', () => {
   state.speed = state.speed === 1 ? 3 : state.speed === 3 ? 0 : 1;
   tlSpeedBtn.textContent = state.speed === 0 ? 'Instant' : `${state.speed}x`;
 });
-document.getElementById('btn-replay-play').addEventListener('click', () => { state.replayStep = 0; startReplay(); });
+tlFollowBtn?.addEventListener('click', () => {
+  setFollowCamera(!state.followCamera);
+  toast(state.followCamera ? 'Replay Auto-Cam ON' : 'Replay Auto-Cam paused');
+});
+replayPlayDrawerBtn?.addEventListener('click', () => {
+  if (state.playing) { stopReplay(); return; }
+  state.replayStep = 0; startReplay();
+});
 undoBtn?.addEventListener('click', performUndo);
 redoBtn?.addEventListener('click', performRedo);
 snapBtn?.addEventListener('click', () => {
@@ -1565,6 +1696,8 @@ canvas.addEventListener('pointerdown', (e) => {
   state.lastPointerWorld = pt;
 
   if (e.button === 1 || state.spacePressed || state.tool === 'hand') {
+    if (state.playing && state.followCamera) setFollowCamera(false);
+    cancelAnimationFrame(cameraGlideRAF);
     canvas.setPointerCapture(e.pointerId);
     state.interaction = { mode: 'pan', sx: e.clientX, sy: e.clientY, cx: state.camera.x, cy: state.camera.y };
     viewport.classList.add('panning');
@@ -2007,6 +2140,8 @@ document.getElementById('circle-form').addEventListener('submit', (e) => {
 // Wheel Zoom
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (state.playing && state.followCamera) setFollowCamera(false);
+  cancelAnimationFrame(cameraGlideRAF);
   const before = screenToWorld(e.clientX, e.clientY);
   state.camera.zoom = Math.max(0.12, Math.min(4, state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
   const after = screenToWorld(e.clientX, e.clientY);

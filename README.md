@@ -46,21 +46,21 @@ Existing AI whiteboard tools split into two broken halves:
 Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide smoothly at 60fps via `requestAnimationFrame` lerp interpolation with glowing tapered fading motion trails, pulse rings, and live name badges — crisp at any zoom (`12%–400%`) and synced across every open browser window with `liveCursors` replay (`30s` TTL, cap `64`).
 
 <p align="center">
-  <img src="docs/images/demo-live-agents.gif" alt="Zeltra Live Multi-Agent Choreography Animation" width="100%" />
+  <img src="docs/images/demo-live-agents-v041.gif" alt="Zeltra Live Multi-Agent Choreography Animation" width="100%" />
 </p>
 
 ### 2. Visual Diff Mode ("PRs for Diagrams")
 AI agents propose edits without silently overwriting your board. Additions glow **green** (`+ ADDED`), edits glow **amber** (`~ MODIFIED`), removals show **red strikethrough** (`− REMOVED`), and you click **Accept All / Reject All** or review each change individually.
 
 <p align="center">
-  <img src="docs/images/demo-visual-diff.gif" alt="Zeltra Visual Diff Review Animation" width="100%" />
+  <img src="docs/images/demo-visual-diff-v041.gif" alt="Zeltra Visual Diff Review Animation" width="100%" />
 </p>
 
 ### 3. Circle-to-Edit & Time-Travel Flight Recorder
 Loop around any component with the red **Circle-to-Edit (`C`)** lasso, attach an instruction, and watch the agent update just that region while recording every step & reasoning note into an append-only replay timeline — exportable to **WebM video**, **2× PNG**, **SVG vector**, or **`.zeltra.json`**.
 
 <p align="center">
-  <img src="docs/images/demo-circle-replay.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
+  <img src="docs/images/demo-circle-replay-v041.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
 </p>
 
 ### 4. Full Offline Whiteboard Editor (`v0.4.1`)
