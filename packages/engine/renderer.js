@@ -716,7 +716,97 @@ function drawArrowhead(ctx, x, y, angle, head = 12) {
   ctx.stroke();
 }
 
-export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true, isSelected = false } = {}) {
+function rectOverlapsNode(rx, ry, rw, rh, nodeMap, pad = 6) {
+  if (!nodeMap) return false;
+  for (const n of nodeMap.values()) {
+    if (!n || n.kind === 'frame' || n.kind === 'text' || n.kind === 'badge') continue;
+    if (rx + rw + pad > n.x && rx - pad < n.x + n.w && ry + rh + pad > n.y && ry - pad < n.y + n.h) return true;
+  }
+  return false;
+}
+
+export function resolveEdgeLabelPosition(g, nodeMap, pw, ph = 18) {
+  const lx = g?.lx ?? 0;
+  const ly = g?.ly ?? 0;
+  if (!nodeMap || !rectOverlapsNode(lx - pw / 2, ly - ph / 2, pw, ph, nodeMap)) return { x: lx, y: ly };
+
+  const candidates = [];
+  if (Array.isArray(g.points) && g.points.length >= 2) {
+    const segs = [];
+    for (let i = 1; i < g.points.length; i++) {
+      const [ax, ay] = g.points[i - 1];
+      const [bx, by] = g.points[i];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len >= 24) segs.push({ ax, ay, bx, by, len });
+    }
+    segs.sort((a, b) => b.len - a.len);
+    for (const s of segs) {
+      for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+        candidates.push({ x: s.ax + (s.bx - s.ax) * t, y: s.ay + (s.by - s.ay) * t });
+      }
+      // Also try shifting slightly outside horizontal/vertical lines
+      const nx = -(s.by - s.ay) / s.len;
+      const ny = (s.bx - s.ax) / s.len;
+      for (const off of [20, -20, 36, -36]) {
+        candidates.push({ x: (s.ax + s.bx) / 2 + nx * off, y: (s.ay + s.by) / 2 + ny * off });
+      }
+    }
+  } else {
+    for (const off of [22, -22, 40, -40, 60, -60]) {
+      candidates.push({ x: lx, y: ly + off });
+      candidates.push({ x: lx + off, y: ly });
+    }
+  }
+  for (const c of candidates) {
+    if (!rectOverlapsNode(c.x - pw / 2, c.y - ph / 2, pw, ph, nodeMap, 4)) return c;
+  }
+  // Fallback: nudge cleanly off the first overlapping node's nearest side
+  for (const n of nodeMap.values()) {
+    if (!n || n.kind === 'frame' || n.kind === 'text' || n.kind === 'badge') continue;
+    if (lx + pw / 2 + 6 > n.x && lx - pw / 2 - 6 < n.x + n.w && ly + ph / 2 + 6 > n.y && ly - ph / 2 - 6 < n.y + n.h) {
+      const rightX = n.x + n.w + pw / 2 + 12;
+      const leftX = n.x - pw / 2 - 12;
+      const topY = n.y - ph / 2 - 12;
+      const botY = n.y + n.h + ph / 2 + 12;
+      const opts = [
+        { x: rightX, y: ly, d: Math.abs(rightX - lx) },
+        { x: leftX, y: ly, d: Math.abs(leftX - lx) },
+        { x: lx, y: topY, d: Math.abs(topY - ly) },
+        { x: lx, y: botY, d: Math.abs(botY - ly) },
+      ].sort((a, b) => a.d - b.d);
+      return { x: opts[0].x, y: opts[0].y };
+    }
+  }
+  return { x: lx, y: ly };
+}
+
+export function renderEdgeLabel(ctx, edge, nodeMap, { isDark = false, showDiff = true } = {}) {
+  if (!edge?.label) return;
+  const g = getEdgeGeometry(edge, nodeMap);
+  if (!g) return;
+  const diffState = showDiff ? edge.diff?.state || 'committed' : 'committed';
+  const cfg = DIFF_PALETTE[diffState];
+  ctx.save();
+  ctx.font = '600 13px "Inter", system-ui, sans-serif';
+  const tw = ctx.measureText(edge.label).width;
+  const pw = tw + 14;
+  const ph = 20;
+  const pos = resolveEdgeLabelPosition(g, nodeMap, pw, ph);
+  ctx.fillStyle = isDark ? 'rgba(12,18,32,0.96)' : 'rgba(255,255,255,0.96)';
+  ctx.strokeStyle = cfg ? cfg.border : isDark ? 'rgba(100,116,139,0.45)' : 'rgba(148,163,184,0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(pos.x - pw / 2, pos.y - ph / 2, pw, ph, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = cfg ? cfg.border : isDark ? '#e2e8f0' : '#1e293b';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(edge.label, pos.x, pos.y);
+  ctx.restore();
+}
+
+export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true, isSelected = false, drawLabel = true } = {}) {
   const g = getEdgeGeometry(edge, nodeMap);
   if (!g) return;
 
@@ -759,20 +849,10 @@ export function renderEdge(ctx, edge, nodeMap, { isDark = false, showDiff = true
   if (edge.arrowStart === true) drawArrowhead(ctx, g.x1, g.y1, g.startAngle, head);
   if (edge.arrowEnd !== false) drawArrowhead(ctx, g.x2, g.y2, g.endAngle, head);
 
-  if (edge.label) {
-    ctx.font = '600 13px "Inter", system-ui, sans-serif';
-    const tw = ctx.measureText(edge.label).width;
-    ctx.fillStyle = isDark ? 'rgba(12,18,32,0.88)' : 'rgba(250,250,249,0.9)';
-    ctx.beginPath();
-    ctx.roundRect(g.lx - tw / 2 - 5, g.ly - 9, tw + 10, 18, 6);
-    ctx.fill();
-    ctx.fillStyle = cfg ? cfg.border : isDark ? '#cbd5e1' : '#334155';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(edge.label, g.lx, g.ly);
-  }
-
   ctx.restore();
+  if (drawLabel && edge.label) {
+    renderEdgeLabel(ctx, edge, nodeMap, { isDark, showDiff });
+  }
 }
 
 export function renderSpatialPrompt(ctx, sp) {

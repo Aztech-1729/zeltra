@@ -33,6 +33,7 @@ import {
   recordBoardChanges,
   renderAgentCursor,
   renderEdge,
+  renderEdgeLabel,
   renderNode,
   renderSpatialPrompt,
   resolveAllDiffs,
@@ -645,16 +646,21 @@ function draw() {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
   }
-  // Edges
+  // Edge lines & arrowheads (labels render above foreground nodes so text is never clipped)
   for (const e of viewState.edges) {
     if(!visibleEdge(e,nodeMap,visible))continue;
-    renderEdge(ctx, e, nodeMap, { isDark: dark, isSelected: e.id === state.selectedEdgeId && state.replayStep === null });
+    renderEdge(ctx, e, nodeMap, { isDark: dark, isSelected: e.id === state.selectedEdgeId && state.replayStep === null, drawLabel: false });
   }
   // Foreground Nodes
   for (const n of viewState.nodes) {
     if (n.kind !== 'frame'&&visibleNode(n,visible)) {
       renderNode(ctx, n, { isDark: dark, zoom: state.camera.zoom, onImageLoad, isSelected: state.selectedIds.has(n.id) });
     }
+  }
+  // Edge Labels above all lines & card edges so labels like "single binary" or "local route" never clip
+  for (const e of viewState.edges) {
+    if (!e.label || !visibleEdge(e, nodeMap, visible)) continue;
+    renderEdgeLabel(ctx, e, nodeMap, { isDark: dark });
   }
 
   // Selection Bounding Box & 8 Resize Handles
@@ -764,37 +770,45 @@ function draw() {
     ctx.restore();
   }
 
-  // Live Multi-Agent Cursors with smooth rAF interpolation, zoom-invariant arrows, and fading trails
+  // Multi-Agent Cursors: during Replay, drive directly from replay state (NOT live cursorAnim!)
   const nowWall = Date.now();
-  const renderedAgentIds = new Set();
-  for (const agent of state.doc.agents || []) {
-    const anim = cursorAnim.get(agent.id);
-    if (anim && anim.active) {
-      renderedAgentIds.add(agent.id);
+  const isReplaying = state.playing || state.replayStep !== null;
+  if (isReplaying) {
+    for (const agent of state.doc.agents || []) {
+      if (!agent?.cursor?.active) continue;
+      renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
+    }
+  } else {
+    const renderedAgentIds = new Set();
+    for (const agent of state.doc.agents || []) {
+      const anim = cursorAnim.get(agent.id);
+      if (anim && anim.active) {
+        renderedAgentIds.add(agent.id);
+        const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
+        const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
+        renderAgentCursor(
+          ctx,
+          { ...agent, cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
+          anim.trail,
+          { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
+        );
+      } else if (agent?.cursor?.active) {
+        renderedAgentIds.add(agent.id);
+        renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
+      }
+    }
+    // Also render any active live cursors for agentIds not yet listed in doc.agents
+    for (const [agentId, anim] of cursorAnim) {
+      if (renderedAgentIds.has(agentId) || !anim.active) continue;
       const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
       const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
       renderAgentCursor(
         ctx,
-        { ...agent, cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
+        { id: agentId, role: agentRoleFor(agentId), color: agentColorFor(agentId), cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
         anim.trail,
         { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
       );
-    } else if (agent?.cursor?.active) {
-      renderedAgentIds.add(agent.id);
-      renderAgentCursor(ctx, agent, state.trails.get(agent.id) || [], { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE });
     }
-  }
-  // Also render any active live cursors for agentIds not yet listed in doc.agents
-  for (const [agentId, anim] of cursorAnim) {
-    if (renderedAgentIds.has(agentId) || !anim.active) continue;
-    const idleAge = Math.max(0, nowWall - anim.lastRecvTs);
-    const idleFade = idleAge < 15000 ? 1 : idleAge < 35000 ? 1 - ((idleAge - 15000) / 20000) * 0.28 : 0.72;
-    renderAgentCursor(
-      ctx,
-      { id: agentId, role: agentRoleFor(agentId), color: agentColorFor(agentId), cursor: { x: anim.renderX, y: anim.renderY, active: true, ts: anim.lastRecvTs, label: anim.label || undefined } },
-      anim.trail,
-      { zoom: state.camera.zoom, now: nowWall, isDark: dark, trailMaxAgeMs: CURSOR_TRAIL_MAX_AGE, idleFade }
-    );
   }
 
   ctx.restore();
@@ -1515,7 +1529,45 @@ function startReplay() {
   syncReplayButtons();
   let stepIdx = state.replayStep !== null && state.replayStep < state.doc.history.length ? state.replayStep : 0;
   state.trails.clear(); hideReviewCard();
+  const replayCursorPos = new Map();
+  // Deactivate stale live cursor overlays so only active replay agents move across steps
+  for (const a of state.doc.agents || []) if (a?.cursor) a.cursor.active = false;
   const stepDuration = state.speed === 3 ? 300 : 720;
+
+  function resolveStepTargetPoint(entry, previewDoc) {
+    const nodes = previewDoc?.nodes || [];
+    const edges = previewDoc?.edges || [];
+    const tid = entry?.targetId;
+    if (tid) {
+      const n = nodes.find((x) => x.id === tid);
+      if (n) return { x: n.x + n.w * 0.55, y: n.y + n.h * 0.45 };
+      const e = edges.find((x) => x.id === tid);
+      if (e) {
+        const a = nodes.find((x) => x.id === e.from);
+        const b = nodes.find((x) => x.id === e.to);
+        if (a && b) return { x: (a.x + a.w / 2 + b.x + b.w / 2) / 2, y: (a.y + a.h / 2 + b.y + b.h / 2) / 2 };
+      }
+    }
+    const snap = entry?.patch?.after || entry?.patch?.before;
+    if (snap && Number.isFinite(snap.x) && Number.isFinite(snap.y)) {
+      return { x: snap.x + (Number.isFinite(snap.w) ? snap.w : 180) * 0.55, y: snap.y + (Number.isFinite(snap.h) ? snap.h : 80) * 0.45 };
+    }
+    return null;
+  }
+
+  function ensureCursorPath(entry, previewDoc, agId) {
+    if (Array.isArray(entry?.cursorPath) && entry.cursorPath.length >= 2) return entry.cursorPath;
+    const end = resolveStepTargetPoint(entry, previewDoc);
+    if (!end) return null;
+    const prev = replayCursorPos.get(agId) || { x: end.x - 110, y: end.y - 70 };
+    const mx = (prev.x + end.x) / 2;
+    const my = (prev.y + end.y) / 2 - Math.min(48, Math.hypot(end.x - prev.x, end.y - prev.y) * 0.14);
+    return [
+      { x: prev.x, y: prev.y, t: 0 },
+      { x: mx, y: my, t: 0.5 },
+      { x: end.x, y: end.y, t: 1 },
+    ];
+  }
 
   function playStep() {
     if (!state.playing) return;
@@ -1527,7 +1579,12 @@ function startReplay() {
     }
     const entry = state.doc.history[stepIdx];
     const previewDoc = buildStateAtStep(state.doc, stepIdx + 1);
-    const ag = state.doc.agents.find((a) => a.id === entry.agentId);
+    let ag = state.doc.agents.find((a) => a.id === entry.agentId);
+    if (!ag && entry.agentId && entry.agentId !== 'human') {
+      ag = { id: entry.agentId, role: agentRoleFor(entry.agentId), color: agentColorFor(entry.agentId), cursor: { x: 0, y: 0, active: false } };
+      state.doc.agents.push(ag);
+    }
+    const activePath = ag ? ensureCursorPath(entry, previewDoc, ag.id) : null;
     const startTime = performance.now();
     let lastFrame = startTime;
     const stepCamBase = getReplayStepCamera(entry, previewDoc);
@@ -1537,13 +1594,14 @@ function startReplay() {
       lastFrame = now;
       const p = Math.min(1, (now - startTime) / stepDuration);
       let cursorPt = null;
-      if (ag && entry.cursorPath?.length) {
-        cursorPt = interpolateCursor(entry.cursorPath, p);
+      if (ag && activePath?.length) {
+        cursorPt = interpolateCursor(activePath, p);
         if (cursorPt) {
-          ag.cursor = { x: cursorPt.x, y: cursorPt.y, active: true };
+          ag.cursor = { x: cursorPt.x, y: cursorPt.y, active: true, ts: Date.now() };
+          replayCursorPos.set(ag.id, { x: cursorPt.x, y: cursorPt.y });
           const arr = state.trails.get(ag.id) || [];
-          arr.push({ x: cursorPt.x, y: cursorPt.y });
-          if (arr.length > 24) arr.shift();
+          arr.push({ x: cursorPt.x, y: cursorPt.y, ts: Date.now() });
+          if (arr.length > 26) arr.shift();
           state.trails.set(ag.id, arr);
         }
       }
