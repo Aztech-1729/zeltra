@@ -85,5 +85,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zeltra-studio-browser
-          path: test-results/**/zeltra-studio.png
+          path: |
+            test-results/**/zeltra-studio.png
+            test-results/**/professional-*.png
+            test-results/**/professional-*.svg
           if-no-files-found: ignore

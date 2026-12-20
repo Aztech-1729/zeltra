@@ -803,6 +803,9 @@ export function getDocumentBounds(doc, padding = 60) {
     maxX = Math.max(maxX, n.x + n.w);
     maxY = Math.max(maxY, n.y + n.h);
   }
+  // Include routed connectors/control points to avoid cropping detours in exports.
+  const map=new Map(nodes.map(n=>[n.id,n]));
+  for(const e of doc.edges||[]){const g=getEdgeGeometry(e,map);if(!g)continue;for(const [x,y] of g.points||[[g.x1,g.y1],[g.x2,g.y2],[g.cx1,g.cy1],[g.cx2,g.cy2]]){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}}
   return {
     x: minX - padding,
     y: minY - padding,

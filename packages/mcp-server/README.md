@@ -128,3 +128,6 @@ MIT © [Aztech-1729](https://github.com/Aztech-1729)
 ## Connector review and local suggestions
 
 `propose_diagram_diff` now supports `editEdges` and `deleteEdgeIds` (rewiring remains delete + add). `suggest_components` can accept a board `nodeId` to return local contextual suggestions. Pack downloads are user-authorized in the browser or local CLI, never exposed as agent tools. Stop older v3 owners before running bridge v4.
+
+## Professional diagram compiler
+Prefer `propose_diagram` with `title`, `subtitle`, `kicker`, and nodes with `title`, `body`, `eyebrow`, `role`, optional `component`. Automatic layout and visual QA are defaults. `auto_layout` supports `polish:true`, and `validate_diagram` reports overflow and layout advisories. `export_board` accepts `theme:light|dark` and `showDiff:true|false`. Use `design:sketch` for traditional handwritten diagrams.

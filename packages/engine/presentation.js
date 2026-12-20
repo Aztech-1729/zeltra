@@ -26,7 +26,7 @@ export function idealPresentationSize(n,{minWidth=260,maxWidth=370}={}){
   const width=o.heading?Math.max(440,Math.min(1450,estimateWidth(c.title,o.title,750)+32)):o.badge?Math.max(128,Math.min(420,estimateWidth(c.title,o.title,700)+32)):Math.max(minWidth,Math.min(maxWidth,Math.max(estimateWidth(c.title,o.title,750)+o.pad*2, minWidth)));
   const inner=Math.max(16,width-o.pad*2-(o.heading||o.badge?0:6));
   const lines=(s,z,w)=>s?wrapLines(s,inner,t=>estimateWidth(t,z,w)).length:0;
-  const h=o.pad*2+(c.eyebrow||o.icon?Math.max(o.icon?40:15,lines(c.eyebrow,o.eyebrow,700)*15)+14:0)+lines(c.title,o.title,750)*o.title*1.25+(c.body?o.gap+lines(c.body,o.body,500)*o.body*1.35:0);
+  const h=o.pad*2+(c.eyebrow||o.icon?Math.max(o.icon?40:15,(c.eyebrow?wrapLines(c.eyebrow,Math.max(8,inner-(o.icon?52:0)),t=>estimateWidth(t,o.eyebrow,700)).length:0)*15)+14:0)+lines(c.title,o.title,750)*o.title*1.25+(c.body?o.gap+lines(c.body,o.body,500)*o.body*1.35:0);
   return {w:Math.ceil(width/4)*4,h:Math.ceil(Math.max(o.heading?70:o.badge?38:o.note?120:116,h)/4)*4};
 }
 export function presentationGeometry(n){
@@ -35,7 +35,9 @@ export function presentationGeometry(n){
   const iconSize=o.icon?Math.min(40,inner*.25,h*.23):0,headerH=c.eyebrow||o.icon?Math.max(iconSize,15):0;
   const top=y+pad,headerGap=headerH?Math.min(14,h*.1):0;
   let available=Math.max(.1,h-pad*2-headerH-headerGap),runs=[],overflow=false;
-  const title=fitText(c.title,{width:inner,height:c.body?available*.6:available,size:o.title,minSize:o.heading?15:12,weight:750,lineHeight:1.23});
+  const naturalTitle=fitText(c.title,{width:inner,size:o.title,minSize:o.title,weight:750,lineHeight:1.23});
+  const titleBudget=c.body?Math.min(available*.8,Math.max(available*.45,naturalTitle.lines.length*naturalTitle.lh)):available;
+  const title=fitText(c.title,{width:inner,height:titleBudget,size:o.title,minSize:o.heading?15:12,weight:750,lineHeight:1.23});
   const titleH=title.lines.length*title.lh;
   const bodyGap=c.body?Math.min(o.gap,available*.09):0;
   const body=fitText(c.body,{width:inner,height:Math.max(.1,available-titleH-bodyGap),size:o.body,minSize:11,weight:500,lineHeight:1.35});

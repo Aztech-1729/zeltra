@@ -1851,9 +1851,10 @@ function download(content, name, mime) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 const exportBg = () => document.getElementById('export-bg-check')?.checked ?? true;
+const exportDesign=()=>{const theme=document.getElementById('export-theme')?.value||'canvas';return {isDark:theme==='canvas'?isDark():theme==='dark',withBackground:exportBg(),showDiff:document.getElementById('export-diffs')?.checked===true};};
 document.getElementById('exp-json').addEventListener('click', () => { download(JSON.stringify(state.doc, null, 2), `${state.doc.boardId}.zeltra.json`, 'application/json'); toast('Exported .zeltra.json'); });
-document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark(), withBackground: exportBg() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
-document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark(), withBackground: exportBg() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
+document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, exportDesign()), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
+document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, exportDesign()); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
 document.getElementById('exp-credits').addEventListener('click',()=>{download(exportAssetNotices(state.doc),state.doc.boardId+'-asset-credits.txt','text/plain');toast('Exported asset credits');});
 document.getElementById('exp-mermaid').addEventListener('click', () => { download(exportMermaid(state.doc), state.doc.boardId + '.mmd', 'text/plain'); toast('Exported Mermaid flowchart'); });
 document.getElementById('exp-excalidraw').addEventListener('click', () => { download(JSON.stringify(exportExcalidraw(state.doc), null, 2), state.doc.boardId + '.excalidraw', 'application/json'); toast('Exported Excalidraw scene'); });
@@ -1862,6 +1863,7 @@ document.getElementById('btn-record-webm').addEventListener('click', exportRepla
 
 // Command Palette (Ctrl+K / Ctrl+/)
 const COMMANDS = [
+  {label:'Polish diagram (professional presentation)',run:polishStudioDiagram},
   {label:'Open Component Library (/)',run:()=>studio?.open('components')},
   {label:'Open Template Library',run:()=>studio?.open('templates')},
   {label:'Manage Component Packs',run:()=>studio?.open('packs')},
@@ -2239,6 +2241,25 @@ function layoutStudioBoard(){
   }catch(err){toast(err.message);}
 }
 
+
+function polishStudioDiagram(){
+  if(!canEdit())return;
+  const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
+  try{
+    const ids=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!ids.has(n.id));
+    const prepared=nodes.map(n=>professionalNode(n,{polish:true}));
+    const origin={x:others.length?Math.max(...others.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:Math.min(...nodes.map(n=>n.y))};
+    const result=professionalLayout(prepared,state.doc.edges,{origin}),byId=new Map(result.nodes.map(n=>[n.id,n]));
+    const quality=auditPresentation(result.nodes,state.doc.edges.filter(e=>ids.has(e.from)&&ids.has(e.to)));
+    pushUndo();
+    for(const n of nodes)Object.assign(n,byId.get(n.id));
+    for(const e of state.doc.edges)if(ids.has(e.from)&&ids.has(e.to)&&e.diff?.state==='committed'){e.routing='elbow';e.style={...e.style,roughness:0,strokeWidth:1.8,stroke:'#8292a9'};delete e.fromPort;delete e.toPort;}
+    save();updateUI();fitBoard(nodes);toast('Polished '+nodes.length+' elements'+(quality.issues.length?' · '+quality.issues.length+' layout advisories':' · visual audit passed'));
+  }catch(err){toast('Polish failed: '+err.message);}
+}
+
 function applyStudioSuggestion(s){
   if(!canEdit())return;
   const source=state.doc.nodes.find(n=>n.id===s.sourceId);
@@ -2273,6 +2294,8 @@ studio=mountStudio({
   getSuggestions:()=>state.replayStep===null&&state.selectedIds.size===1?contextualSuggestions(state.doc,[...state.selectedIds][0]):[],applySuggestion:applyStudioSuggestion,insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
   onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
   showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
+document.getElementById('menu-polish').addEventListener('click',()=>{hideMenu();polishStudioDiagram();});
+document.getElementById('component-polish').addEventListener('click',polishStudioDiagram);
 document.getElementById('menu-components').addEventListener('click',()=>{hideMenu();studio.open('components');});
 document.getElementById('menu-studio-template').addEventListener('click',()=>{hideMenu();studio.open('templates');});
 

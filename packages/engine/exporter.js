@@ -9,13 +9,15 @@ export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = tr
   if(!showDiff)doc={...doc,nodes:doc.nodes.filter(n=>n.diff?.state!=='deleted'),edges:doc.edges.filter(e=>e.diff?.state!=='deleted'&&doc.nodes.some(n=>n.id===e.from&&n.diff?.state!=='deleted')&&doc.nodes.some(n=>n.id===e.to&&n.diff?.state!=='deleted'))};
   const b = getDocumentBounds(doc, 64);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(b.w * scale);
-  canvas.height = Math.ceil(b.h * scale);
+  // Bound raster memory; large boards remain exportable as vector SVG.
+  scale=Math.min(scale,16384/b.w,16384/b.h,Math.sqrt(64000000/(b.w*b.h)));
+  canvas.width = Math.max(1,Math.ceil(b.w * scale));
+  canvas.height = Math.max(1,Math.ceil(b.h * scale));
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
   if (withBackground) {
-    ctx.fillStyle = isDark ? '#0c1220' : '#fafaf9';
+    ctx.fillStyle = isDark ? '#0c1220' : '#f3f7fc';
     ctx.fillRect(0, 0, b.w, b.h);
   }
   ctx.translate(-b.x, -b.y);
@@ -162,7 +164,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
   }
 
   const bg = withBackground
-    ? `<rect width="${b.w}" height="${b.h}" fill="${isDark ? '#0c1220' : '#fafaf9'}"/>`
+    ? `<rect width="${b.w}" height="${b.h}" fill="${isDark ? '#0c1220' : '#f3f7fc'}"/>`
     : '';
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}"><metadata>${esc(exportAssetNotices(doc))}</metadata>${bg}<g transform="translate(${-b.x} ${-b.y})">` +

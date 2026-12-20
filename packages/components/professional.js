@@ -30,6 +30,7 @@ export function professionalNode(input,{design='professional',theme='auto',polis
   const variant=role==='heading'?'heading':role==='note'||n.kind==='sticky'?'note':role==='badge'?'badge':n.kind==='text'?'heading':n.kind==='rectangle'?'card':null;
   const style={...existingStyle,roughness:0,fontStyle:'sans',fontSize:18,strokeWidth:1.5,fillStyle:'solid',textAlign:variant?'left':'center'};
   if(variant){
+    if(String(n.label||'').length>2040)throw Error('Diagram copy exceeds 2040 characters; split into multiple cards');
     if(!explicitTitle&&n.component?.name&&(!n.label||n.label!==n.component.name)){
       const label=String(n.label||'').trim();
       if(label&&!label.toLowerCase().startsWith(n.component.name.toLowerCase()+'\n'))n.label=n.component.name+'\n'+label;
@@ -63,7 +64,7 @@ export function professionalNode(input,{design='professional',theme='auto',polis
 }
 export function professionalEdge(edge,{design='professional'}={}){
   if(design==='sketch')return edge;
-  return {...edge,routing:edge.routing||'elbow',style:{stroke:'#8292a9',strokeWidth:1.8,...edge.style,roughness:0}};
+  return {...edge,routing:edge.routing||'elbow',style:{stroke:'#8292a9',strokeWidth:1.8,...(edge.optional===true||edge.role==='feedback'?{strokeStyle:'dashed'}:{}),...edge.style,roughness:0}};
 }
 function acyclicEdges(nodes,edges){
   const ids=new Set(nodes.map(n=>n.id)),out=new Map(nodes.map(n=>[n.id,[]])),state=new Map(),keep=[];
