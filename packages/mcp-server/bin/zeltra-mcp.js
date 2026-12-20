@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
 import { runGitCommand } from './git.js';
-import { repositoryArchitecture } from './architecture.js';
+import { repositoryArchitecture,buildArchitectureProposal } from './architecture.js';
 import {WORKSPACE_TOOLS,createWorkspaceView,launchWorkspace,workspaceResource,readWorkspaceResource,workspaceToolResult} from './workspace.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +55,8 @@ const TOOLS = [
       properties: {
         agentId: { type: 'string', description: 'e.g. agt_planner, agt_arch, agt_reviewer' },
         diffGroupId: { type: 'string' },
+        expectedRevision:{type:'integer',minimum:0},
+        expectedStoreId:{type:'string'},
         design: {type:'string',enum:['professional','sketch']},
         theme: {type:'string',enum:['auto','light','dark']},
         layout: {type:'string',enum:['automatic','manual']},
@@ -115,6 +117,10 @@ function handleToolCall(doc, name, args = {}) {
     return JSON.stringify({ok:true,planId:plan.planId,taskCount:plan.taskCount,phaseCount:plan.phaseCount,added:plan.nodes.map(n=>n.id),reviewRequired:true,next:'Call show_workspace with this planId; wait for human approval before status updates.'});
   }
   if(name==='get_project_plan')return JSON.stringify(workflowMod.projectPlans(doc,args.planId));
+  if(name==='export_project_plan'){
+    if(typeof args.planId!=='string')throw Error('planId is required');
+    const p=workflowMod.projectPlans(doc,args.planId);if(args.format===undefined||args.format==='markdown')return workflowMod.projectPlanMarkdown(p);if(args.format==='json')return JSON.stringify(p,null,2);throw Error('Invalid plan export format');
+  }
   if(name==='update_task_status')return JSON.stringify(workflowMod.updateTaskStatus(doc,args));
   if(componentMod.COMPONENT_TOOLS.some(t=>t.name===name))return componentMod.handleComponentTool(doc,name,args,registry,engineMod);
   if (name === 'get_board') {
@@ -227,6 +233,17 @@ if(assetIndex>=0){
     const result=await runGitCommand(process.argv.slice(gitIndex+1),{
       validateDocument:schemaMod.validateDocument,mergeBoards:engineMod.mergeBoards,
       architecture:root=>repositoryArchitecture(root,schemaMod),
+      syncArchitecture:async root=>{
+        const s=await ensureSession(),base='http://127.0.0.1:'+s.port,headers={Authorization:'Bearer '+s.token,'Content-Type':'application/json'};
+        const read=await fetch(base+'/api/board',{headers,signal:AbortSignal.timeout(5000)});
+        if(!read.ok)throw Error('Cannot read shared board');
+        const current=await read.json(),source=repositoryArchitecture(root,schemaMod);
+        const next=buildArchitectureProposal(current.doc,source,root,professionalMod.professionalNode);
+        if(!next.count)return {ok:true,scope:next.scope,changes:0,message:'Architecture already current'};
+        const response=await fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name:'propose_diagram_diff',args:{...next.proposal,expectedRevision:current.revision,expectedStoreId:current.storeId}}),signal:AbortSignal.timeout(10000)});
+        const result=await response.json();if(!response.ok)throw Error(result.error||'Architecture proposal failed');
+        return {ok:true,scope:next.scope,changes:next.count,reviewRequired:true,boardUrl:base+'/'};
+      },
       getBoard:async()=>{
         const s=await ensureSession();
         if(bridge)return JSON.parse(bridge.call('get_board'));

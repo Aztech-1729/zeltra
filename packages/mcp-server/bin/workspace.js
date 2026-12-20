@@ -13,6 +13,7 @@ const task={type:'object',properties:{id:str,title:str,description:str,acceptanc
 export const WORKSPACE_TOOLS=[
  def('propose_project_plan','Create a complete editable project plan with phases, stable tasks, owners, acceptance criteria and dependencies. Structure requires human review. Then call show_workspace to display it.',{planId:str,title:str,description:str,agentId:str,reason:str,phases:{type:'array',items:{type:'object',properties:{id:str,title:str,description:str,tasks:{type:'array',items:task}},required:['id','title','tasks']}}},['planId','title','phases']),
  def('get_project_plan','Read current plan progress, per-task version, evidence and unmet dependencies. Omit planId to list plans.',{planId:str}),
+ def('export_project_plan','Export an actual project plan as Markdown checklist or structured JSON, including statuses, dependencies and reported evidence.',{planId:str,format:{type:'string',enum:['markdown','json']}},['planId']),
  def('update_task_status','Report actual task progress on an accepted plan. Use expectedVersion from get_project_plan. Done or blocked requires evidence; cannot complete before dependencies. Does not run the task or approve diagram proposals.',{taskId:str,status,expectedVersion:integer,evidence:str,agentId:str},['taskId','status','expectedVersion']),
  {...def('show_workspace','Display a live plan checklist or board preview in compatible MCP Apps hosts, or return a local browser URL. Set openBrowser=true only when the user wants a local screen/tab opened; the local OS handles it. Refresh does not open a tab.',{planId:str,view,theme:{type:'string',enum:['light','dark']},openBrowser:bool}),_meta:{ui:{resourceUri:WORKSPACE_URI,visibility:['model','app']}}}
 ];
@@ -27,6 +28,7 @@ export function createWorkspaceView(workflow,engine){
     const params=new URLSearchParams({view,theme});if(plan)params.set('planId',plan.id);
     const base='http://127.0.0.1:'+port;
     const result={kind:'zeltra-workspace',boardId:doc.boardId,boardTitle:doc.title,revision:state.revision,storeId:state.storeId,view,theme,plans,plan,localUrl:base+'/workspace.html?'+params,editorUrl:base+'/',pending:engine.countDiffStats(doc).total,elementCount:doc.nodes.length,edgeCount:doc.edges.length};
+    if(view==='plan'&&plan)result.planMarkdown=workflow.projectPlanMarkdown(plan);
     if(view==='board'){
       // Keep tool results bounded; the full editable board is always available locally.
       if(doc.nodes.length>500||doc.edges.length>1500)result.previewNotice='Large board; open the local editor for the complete canvas.';
@@ -58,7 +60,7 @@ export function readWorkspaceResource(root,uri){
   return {...workspaceResource(root),text:html};
 }
 export function workspaceToolResult(text){
-  const data=JSON.parse(text),{svg,...summary}=data;
+  const data=JSON.parse(text),{svg,planMarkdown,...summary}=data;
   // The agent gets a concise JSON fallback; UI receives the vector preview.
   return {content:[{type:'text',text:JSON.stringify(summary)}],structuredContent:data};
 }

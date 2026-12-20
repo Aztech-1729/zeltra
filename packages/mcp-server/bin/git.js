@@ -23,7 +23,7 @@ function boardPath(root){
 function validate(doc,check){
   const result=check(doc);if(!result.ok)throw Error(result.errors.join('; '));return result.document;
 }
-export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,architecture,cwd=process.cwd()}){
+export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,architecture,syncArchitecture,cwd=process.cwd()}){
   const [command,...rest]=args;
   if(command==='merge-driver'){
     if(rest.length!==3)throw Error('Usage: --git merge-driver BASE OURS THEIRS');
@@ -46,6 +46,22 @@ export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,
     console.log(JSON.stringify(validate(read(file),validateDocument),null,2));
   }else if(command==='architecture'){
     console.log(JSON.stringify(architecture(root),null,2));
+  }else if(command==='sync-architecture'||command==='watch-architecture'){
+    if(typeof syncArchitecture!=='function')throw Error('Architecture sync unavailable');
+    if(command==='sync-architecture'){
+      if(rest.length)throw Error('Usage: --git sync-architecture');
+      const result=await syncArchitecture(root);console.log(JSON.stringify(result,null,2));
+    }else{
+      const seconds=Number(rest[0]||10);
+      if(rest.length>1||!Number.isFinite(seconds)||seconds<5||seconds>300)throw Error('Usage: --git watch-architecture [5–300 seconds]');
+      console.log('Watching tracked repository structure. Ctrl+C stops. Review changes in Zeltra; no auto-approval.');
+      let last='';
+      for(;;){
+        try{const result=await syncArchitecture(root),text=JSON.stringify(result);if(text!==last){console.log(text);last=text;}}
+        catch(err){const text='Architecture sync paused: '+err.message;if(text!==last){console.error(text);last=text;}}
+        await new Promise(r=>setTimeout(r,seconds*1000));
+      }
+    }
   }else if(command==='save'||command==='commit'){
     if(command==='commit'&&(rest.length!==1||!rest[0].trim()))throw Error('Usage: --git commit "message"');
     const doc=validate(await getBoard(),validateDocument);
@@ -55,6 +71,6 @@ export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,
       git(root,['add','--',BOARD]);
       console.log(git(root,['commit','--only','-m',rest[0],'--',BOARD]));
     }else console.log('Saved '+BOARD);
-  }else throw Error('Usage: --git status|branches|branch NAME|save|commit MESSAGE|read|architecture|merge-driver BASE OURS THEIRS');
+  }else throw Error('Usage: --git status|branches|branch NAME|save|commit MESSAGE|read|architecture|sync-architecture|watch-architecture [SECONDS]|merge-driver BASE OURS THEIRS');
   return 0;
 }

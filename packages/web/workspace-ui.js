@@ -79,6 +79,7 @@
         if(data.view==='plan')renderPlan();else renderBoard();
         $('revision-label').textContent='Board revision '+data.revision+' · '+(data.pending||0)+' pending review';
       }
+      $('download-plan').hidden=!adapter.download||!data.planMarkdown||data.view!=='plan';
       if(data.plan&&!data.plan.active&&data.view==='plan')notice(data.plan.issues?.length?'Plan needs repair: '+data.plan.issues.join('; '):'Plan proposal is awaiting human review. Open the canvas and accept the plan before reporting progress.');
       else if(data.view==='board'&&data.pending)notice(data.pending+' pending changes · preview includes proposed additions and excludes proposed deletions. Review in canvas.');
       else notice('');
@@ -88,6 +89,7 @@
       const id=++requestId;try{const data=await adapter.read({...selection,openBrowser:false});if(id===requestId)apply(data);}catch(e){if(id===requestId){connection('Disconnected','error');notice(e.message||'Could not refresh the workspace',true);}}
     }
     function choose(view){selection.view=view;controls();refresh();}
+    $('download-plan').addEventListener('click',()=>{if(adapter.download&&current?.planMarkdown)adapter.download(current.planMarkdown,(current.plan?.id||'plan').replace(/[^a-z0-9_-]/gi,'-')+'.md');});
     $('refresh').addEventListener('click',refresh);
     $('view-plan').addEventListener('click',()=>choose('plan'));$('view-board').addEventListener('click',()=>choose('board'));
     $('theme').addEventListener('change',()=>{selection.theme=$('theme').value;refresh();});

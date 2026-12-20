@@ -36,3 +36,30 @@ export function repositoryArchitecture(root,{createDocument,createNode,createEdg
   const edges=[...links].map(([key,count])=>{const [a,b]=JSON.parse(key);return createEdge({id:id('dep',key),seed:seed(key),from:id('repo',a),to:id('repo',b),label:count+' local imports',routing:'curved'});});
   return createDocument({boardId:id('architecture',tracked.join('\n')),title:'Repository architecture (tracked paths; inferred JS/TS imports)',nodes,edges});
 }
+
+
+// The namespace is scoped to the explicitly selected local Git worktree.
+// Existing layout is preserved; new nodes are appended, removed nodes/links
+// are proposals, and unrelated user content cannot be silently deleted.
+export function buildArchitectureProposal(board,source,root,styleNode){
+  const scope=id('scope',fs.realpathSync(root)),prefix='arch:'+scope+':';
+  const ownedNodes=board.nodes.filter(n=>n.id.startsWith(prefix)),ownedEdges=board.edges.filter(e=>e.id.startsWith(prefix));
+  if([...ownedNodes,...ownedEdges].some(n=>n.diff?.state!=='committed'||n.locked))throw Error('Review or unlock the existing architecture proposal first');
+  const oldNodes=new Map(ownedNodes.map(n=>[n.id,n])),oldEdges=new Map(ownedEdges.map(e=>[e.id,e]));
+  const newNodes=source.nodes.map(n=>({...n,id:prefix+n.id})),newEdges=source.edges.map(e=>({...e,id:prefix+e.id,from:prefix+e.from,to:prefix+e.to}));
+  const newIds=new Set(newNodes.map(n=>n.id)),newEdgeIds=new Set(newEdges.map(e=>e.id)),removed=ownedNodes.filter(n=>!newIds.has(n.id)).map(n=>n.id),removing=new Set(removed);
+  if(board.edges.some(e=>!e.id.startsWith(prefix)&&(removing.has(e.from)||removing.has(e.to))))throw Error('A removed architecture node has a manual connector; review that connector first');
+  const addNodes=[],editNodes=[],addEdges=[],editEdges=[],deleteEdgeIds=ownedEdges.filter(e=>!newEdgeIds.has(e.id)).map(e=>e.id);
+  const right=board.nodes.reduce((m,n)=>Math.max(m,n.x+n.w),-160)+160;
+  const prepared=newNodes.filter(n=>!oldNodes.has(n.id)).map(n=>styleNode?styleNode({...n,component:undefined,role:'service'},{theme:'auto'}):n);
+  const strideX=Math.max(360,...prepared.map(n=>n.w+80)),strideY=Math.max(180,...prepared.map(n=>n.h+70));
+  prepared.forEach((n,i)=>addNodes.push({...n,component:null,x:right+(i%4)*strideX,y:Math.floor(i/4)*strideY}));
+  for(const n of newNodes){
+    const old=oldNodes.get(n.id);if(!old||old.label===n.label)continue;
+    const sized=styleNode?styleNode({...old,label:n.label},{theme:old.style?.theme||'auto'}):old;
+    editNodes.push({id:n.id,updates:{label:n.label,w:Math.max(old.w,sized.w),h:Math.max(old.h,sized.h)}});
+  }
+  for(const e of newEdges){const old=oldEdges.get(e.id);if(!old)addEdges.push({...e,routing:'elbow',style:{...e.style,roughness:0}});else if(old.label!==e.label)editEdges.push({id:e.id,updates:{label:e.label}});}
+  const count=addNodes.length+editNodes.length+removed.length+addEdges.length+editEdges.length+deleteEdgeIds.length;
+  return {scope,count,proposal:{agentId:'agt_arch',reason:'Local Git architecture synchronization (tracked paths and inferred JS/TS imports)',diffGroupId:'architecture:'+scope,design:'sketch',layout:'manual',addNodes,editNodes,deleteNodeIds:removed,addEdges,editEdges,deleteEdgeIds}};
+}

@@ -9,6 +9,7 @@
     read:async args=>{const q=new URLSearchParams();for(const key of ['view','theme','planId'])if(args[key])q.set(key,args[key]);return request('/api/workspace?'+q);},
     update:data=>request('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
     open:async url=>{window.open(url,'_blank','noopener');},
+    download:(text,name)=>{const blob=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'})),a=document.createElement('a');a.href=blob;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(blob),1000);},
     fullscreen:async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();},
     setLive:v=>{live=v;if(v)poll();}
   });

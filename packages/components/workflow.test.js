@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocument,validateDocument} from '../schema/index.js';
-import {compileProjectPlan,projectPlans,updateTaskStatus} from './workflow.js';
+import {compileProjectPlan,projectPlans,updateTaskStatus,projectPlanMarkdown} from './workflow.js';
 import {proposeAddNode,resolveAllDiffs,buildStateAtStep} from '../engine/diff.js';
 import {mergeBoards} from '../engine/merge.js';
 import {exportToSVG} from '../engine/exporter.js';
@@ -29,4 +29,10 @@ test('invalid IDs, cyclic dependencies and overlapping concurrent status writes 
  updateTaskStatus(remote,{taskId:api,status:'blocked',expectedVersion:0,evidence:'Missing input'});
  assert.equal(mergeBoards(d,local,remote).ok,false);
  const unsafe=structuredClone(d);unsafe.nodes.find(n=>n.id===api).workflow.status='invalid';assert.equal(validateDocument(unsafe).ok,false);
+});
+
+
+test('exported markdown checklist records completed tasks and evidence safely',()=>{
+ const d=fixture();updateTaskStatus(d,{taskId:api,status:'done',expectedVersion:0,evidence:'<script>checked</script>'});
+ const md=projectPlanMarkdown(projectPlans(d,'release'));assert.match(md,/- \[x\] \*\*Implement API\*\*/);assert.match(md,/- \[ \] \*\*Implement UI\*\*/);assert.ok(md.includes('&lt;script&gt;checked&lt;/script&gt;'));assert.ok(!md.includes('<script>'));
 });

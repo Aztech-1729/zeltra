@@ -98,3 +98,23 @@ export function updateTaskStatus(doc,args,{actor='agent'}={}){
   Object.assign(n,next);doc.history.push(history);
   return {ok:true,taskId,status,version:next.workflow.version,planId:p.id,percent:projectPlans(doc,p.id).percent,reportedBy:who};
 }
+
+
+// Portable plan handoff. Escape user-provided markup; status syntax is ours.
+const md=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/([\\\x60*_{}\[\]()#!|])/g,'\\$1').replace(/\r?\n/g,' ');
+export function projectPlanMarkdown(plan){
+  const lines=['# '+md(plan.title),'',md(plan.description),'','Progress: **'+plan.counts.done+'/'+plan.total+' ('+plan.percent+'%)**',plan.active?'Plan accepted.':'Plan pending review or repair.',''];
+  const tasks=[...plan.phases.flatMap(p=>p.tasks),...(plan.unassigned||[])],names=new Map(tasks.map(t=>[t.id,t.title]));
+  for(const phase of [...plan.phases,...((plan.unassigned||[]).length?[{title:'Unassigned tasks',tasks:plan.unassigned}]:[])]){
+    lines.push('## '+md(phase.title),'');if(phase.description)lines.push(md(phase.description),'');
+    for(const t of phase.tasks){
+      lines.push('- ['+(t.status==='done'&&t.reviewState==='committed'?'x':' ')+'] **'+md(t.title)+'** — '+WORKFLOW_LABELS[t.status]+(t.reviewState!=='committed'?' (review '+md(t.reviewState)+')':''));
+      if(t.assignee)lines.push('  - Owner: '+md(t.assignee));
+      if(t.description)lines.push('  - Details: '+md(t.description));
+      if(t.acceptance&&!t.description.includes('Acceptance: '+t.acceptance))lines.push('  - Acceptance: '+md(t.acceptance));
+      if(t.dependencies.length)lines.push('  - Depends on: '+t.dependencies.map(d=>md(names.get(d)||d)).join(', '));
+      if(t.evidence)lines.push('  - '+(t.updatedBy==='human'?'Human update':'Agent-reported evidence')+': '+md(t.evidence));
+    }lines.push('');
+  }
+  return lines.join('\n')+'\n';
+}

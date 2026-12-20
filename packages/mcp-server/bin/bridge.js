@@ -119,6 +119,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
     if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
     if(name==='resolve_diff')throw fail('Human review required in Zeltra UI',403);
     const current=store.get();
+    if(args.expectedRevision!==undefined||args.expectedStoreId!==undefined){if(args.expectedRevision!==current.revision||args.expectedStoreId!==current.storeId)throw fail('Board revision conflict; refresh before proposing',409);}
     if(name==='show_workspace'){
       if(!workspaceView)throw fail('Workspace unavailable');
       const result=workspaceView(current,args,session.port);
