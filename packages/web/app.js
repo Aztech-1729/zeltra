@@ -1,6 +1,7 @@
 import {contextualSuggestions} from '../components/suggestions.js';
 import {mountStudio} from './studio.js';
 import {CORE,exactComponent,nodeFromComponent} from '../components/catalog.js';
+import {professionalNode,professionalLayout,auditPresentation} from '../components/professional.js';
 import {compileDiagram,materializeNode} from '../components/diagram.js';
 import {layoutGraph} from '../components/layout.js';
 import { createDocument, createEdge, createNode, generateId, validateDocument } from '../schema/index.js';
@@ -2177,8 +2178,9 @@ window.ZeltraAI = {
   },
   getCircledContext: () => (state.doc.spatialPrompts || []).filter((p) => p.status === 'pending'),
   exportJSON: () => JSON.stringify(state.doc, null, 2),
-  exportSVG: () => exportToSVG(state.doc, { isDark: isDark() }),
-  exportPNG: () => exportToPNG(state.doc, { isDark: isDark() }),
+  exportSVG: (opts={}) => exportToSVG(state.doc, { isDark: opts.theme?opts.theme==='dark':isDark(),showDiff:opts.showDiff===true }),
+  exportPNG: (opts={}) => exportToPNG(state.doc, { isDark: opts.theme?opts.theme==='dark':isDark(),showDiff:opts.showDiff===true }),
+  validateDiagram: () => auditPresentation(state.doc.nodes,state.doc.edges),
   replay: () => { state.replayStep = 0; startReplay(); },
   runChoreography,
 };
