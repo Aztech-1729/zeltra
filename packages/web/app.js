@@ -1,3 +1,7 @@
+import {mountStudio} from './studio.js';
+import {CORE,exactComponent,nodeFromComponent} from '../components/catalog.js';
+import {compileDiagram,materializeNode} from '../components/diagram.js';
+import {layoutGraph} from '../components/layout.js';
 import { createDocument, createEdge, createNode, generateId, validateDocument } from '../schema/index.js';
 import {
   buildStateAtStep,
@@ -62,6 +66,7 @@ if (toolbar && !('focusGroup' in HTMLElement.prototype)) {
     if (items.includes(target)) items.forEach((b) => (b.tabIndex = b === target ? 0 : -1));
   });
   toolbar.addEventListener('keydown', (e) => {
+  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();studio?.open('components');document.getElementById('component-query')?.focus();return;}
     const i = items.indexOf(document.activeElement);
     if (i === -1) return;
     let n = -1;
@@ -106,6 +111,7 @@ const cmdInput = document.getElementById('cmd-input');
 const cmdList = document.getElementById('cmd-list');
 const helpDialog = document.getElementById('help-dialog');
 
+let studio;
 const state = {
   doc: buildShowcaseDocument(),
   camera: { x: 0, y: 0, zoom: 1 },
@@ -326,8 +332,8 @@ addEventListener('resize', resize);
 function fitBoard(targetNodes = null) {
   const subset = targetNodes && targetNodes.length ? { nodes: targetNodes } : state.doc;
   const b = getDocumentBounds(subset, 72);
-  const leftPad = !inspector.classList.contains('hidden') && innerWidth > 900 ? 240 : 40;
-  const rightPad = sideDrawer.classList.contains('hidden') ? 40 : 350;
+  const leftPad = !inspector.classList.contains('hidden') && innerWidth > 900 ? 305 : innerWidth>760?84:32;
+  const rightPad = studio?.isOpen() && innerWidth>760 ? Math.min(385,innerWidth*.32) : sideDrawer.classList.contains('hidden') ? 40 : 350;
   const topPad = 110;
   const botPad = 90;
   const availW = Math.max(200, innerWidth - leftPad - rightPad);
@@ -894,6 +900,8 @@ imageInput?.addEventListener('change', (e) => {
 
 viewport.addEventListener('dragover', (e) => e.preventDefault());
 viewport.addEventListener('drop', async (e) => {
+  const componentId=e.dataTransfer?.getData('application/x-zeltra-component');
+  if(componentId){e.preventDefault();const component=studio?.drag(componentId);if(component)insertStudioComponent(component,screenToWorld(e.clientX,e.clientY));return;}
   e.preventDefault();
   const file = e.dataTransfer?.files?.[0];
   if (!file) return;
@@ -1002,6 +1010,9 @@ contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
 
 // UI Update
 function updateUI() {
+  const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
+  if(boardName)boardName.textContent=state.doc.title;
+  if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
   const stats = countDiffStats(state.doc);
   document.getElementById('diff-bar').classList.toggle('hidden', stats.total === 0);
   document.getElementById('stat-added').textContent = stats.added;
@@ -1742,6 +1753,7 @@ document.getElementById('brand-btn').addEventListener('click', () => fitBoard())
 
 // Drawer Controls
 function setDrawer(open) {
+  if(open)studio?.close(false);
   sideDrawer.classList.toggle('hidden', !open);
   drawerToggle.setAttribute('aria-expanded', String(open));
   if (open) { hideReviewCard(); updateUI(); }
@@ -1840,6 +1852,11 @@ document.getElementById('btn-record-webm').addEventListener('click', exportRepla
 
 // Command Palette (Ctrl+K / Ctrl+/)
 const COMMANDS = [
+  {label:'Open Component Library (/)',run:()=>studio?.open('components')},
+  {label:'Open Template Library',run:()=>studio?.open('templates')},
+  {label:'Manage Component Packs',run:()=>studio?.open('packs')},
+  {label:'Smart style existing nodes',run:smartStyleBoard},
+  {label:'Auto-layout diagram',run:layoutStudioBoard},
   { label: 'Toggle Auto-Accept AI Draws (No Preview Halos)', run: () => toggleAutoAcceptAI() },
   { label: 'Toggle Properties Inspector', run: () => setInspectorOpen(inspector.classList.contains('hidden')) },
   { label: 'Insert Image…', run: () => imageInput?.click() },
@@ -2138,7 +2155,8 @@ window.ZeltraAI = {
   version: '0.2.0',
   getBoard: () => structuredClone(state.doc),
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.replayStep = null; save(); updateUI(); fitBoard(); },
-  proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, node, opts); save(); updateUI(); requestRender(); return n.id; },
+  proposeAddNode: (node, opts) => { const n = proposeAddNode(state.doc, materializeNode(node), opts); save(); updateUI(); requestRender(); return n.id; },
+  proposeDiagram: (spec,opts) => { const graph=compileDiagram(spec,{existing:state.doc});const ids=graph.nodes.map(n=>proposeAddNode(state.doc,n,opts).id);graph.edges.forEach(e=>proposeAddEdge(state.doc,e,opts));save();updateUI();requestRender();return ids; },
   proposeAddEdge: (edge, opts) => { const e = proposeAddEdge(state.doc, edge, opts); save(); updateUI(); requestRender(); return e.id; },
   resolveDiff: () => { throw new Error('Human review required in the Zeltra UI'); },
   resolveAll: () => { throw new Error('Human review required in the Zeltra UI'); },
@@ -2153,6 +2171,65 @@ window.ZeltraAI = {
   replay: () => { state.replayStep = 0; startReplay(); },
   runChoreography,
 };
+
+
+// Studio components remain normal editable native nodes with undo and review.
+function insertStudioComponent(component,world,replace=false){
+  if(!canEdit())return;
+  const selected=getSelectedNodes().filter(n=>!n.locked&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  if(replace&&selected.length){
+    pushUndo();for(const n of selected){const next=nodeFromComponent(component,{id:n.id,x:n.x,y:n.y,w:n.w,h:n.h,label:n.label||component.name});n.kind=next.kind;n.component=next.component;n.style={...n.style,...next.style};}
+    save();updateUI();requestRender();toast('Applied '+component.name+' to selection');return;
+  }
+  const node=createNode(nodeFromComponent(component,{id:generateId('component')}));
+  const pt=world||screenToWorld(innerWidth/2-(studio?.isOpen()?Math.min(160,innerWidth*.14):0),innerHeight/2);
+  let x=pt.x-node.w/2,y=pt.y-node.h/2;
+  const overlaps=(x,y)=>state.doc.nodes.some(n=>n.kind!=='frame'&&x<n.x+n.w+16&&x+node.w+16>n.x&&y<n.y+n.h+16&&y+node.h+16>n.y);
+  if(!world){for(let attempt=0;attempt<30&&overlaps(x,y);attempt++){x=pt.x-node.w/2+((attempt+1)%4)*(node.w+45);y=pt.y-node.h/2+Math.floor((attempt+1)/4)*(node.h+45);}if(overlaps(x,y))x=state.doc.nodes.reduce((m,n)=>Math.max(m,n.x+n.w+100),x);}
+  node.x=snap(x);node.y=snap(y);pushUndo();state.doc.nodes.push(node);state.selectedIds=new Set([node.id]);state.selectedEdgeId=null;
+  save();updateUI();requestRender();toast('Inserted '+component.name);
+  if(!world&&Math.abs(worldToScreen(node.x,node.y).x-innerWidth/2)>innerWidth*.45)fitBoard([node]);
+}
+function insertStudioTemplate(t){
+  if(!canEdit())return;
+  try{
+    const graph=compileDiagram({template:t.id},{existing:state.doc});
+    pushUndo();state.doc.nodes.push(...graph.nodes);state.doc.edges.push(...graph.edges);state.selectedIds=new Set(graph.nodes.map(n=>n.id));state.selectedEdgeId=null;
+    save();updateUI();fitBoard(graph.nodes);toast('Inserted '+t.name+' · '+graph.nodes.length+' editable elements');
+  }catch(err){toast('Template failed: '+err.message);}
+}
+function smartStyleBoard(){
+  if(!canEdit())return;const matches=[];
+  const qualifiers=/\s+(?:primary|secondary|replica|cache|database|db|server|service|cluster|gateway|worker|api|instance)(?:\s.*)?$/i;
+  const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
+  for(const n of chosen){
+    if(n.component||n.locked||n.diff?.state!=='committed'||['frame','image','freehand','text','sticky'].includes(n.kind))continue;
+    const label=String(n.label||'').trim().split(/\n|\(/)[0].trim();
+    const r=exactComponent(CORE,label)||exactComponent(CORE,label.replace(qualifiers,''));
+    if(r?.entry)matches.push([n,r.entry]);
+  }
+  if(!matches.length){toast('No exact component matches in selection');return;}
+  pushUndo();for(const [n,c] of matches){const v=nodeFromComponent(c,{id:n.id,x:n.x,y:n.y,w:Math.max(n.w,180),h:Math.max(n.h,80),label:n.label});Object.assign(n,{component:v.component,kind:v.kind,style:v.style,w:v.w,h:v.h});}
+  save();updateUI();requestRender();toast('Styled '+matches.length+' matching elements');
+}
+function layoutStudioBoard(){
+  if(!canEdit())return;
+  const chosen=state.selectedIds.size?getSelectedNodes():state.doc.nodes;
+  const nodes=chosen.filter(n=>!n.locked&&!n.groupId&&n.diff?.state==='committed'&&!['frame','freehand','image','text'].includes(n.kind));
+  if(!nodes.length){toast('Select committed, unlocked diagram elements');return;}
+  try{
+    const selected=new Set(nodes.map(n=>n.id)),others=state.doc.nodes.filter(n=>!selected.has(n.id));
+    const origin={x:others.length?Math.max(...others.map(n=>n.x+n.w))+120:Math.min(...nodes.map(n=>n.x)),y:0};
+    const positions=new Map(layoutGraph(nodes,state.doc.edges,{origin}).map(p=>[p.id,p]));
+    pushUndo();for(const n of nodes)Object.assign(n,positions.get(n.id));
+    save();updateUI();fitBoard(nodes);toast('Auto-layout applied to '+nodes.length+' elements');
+  }catch(err){toast(err.message);}
+}
+studio=mountStudio({insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
+  onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
+  showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
+document.getElementById('menu-components').addEventListener('click',()=>{hideMenu();studio.open('components');});
+document.getElementById('menu-studio-template').addEventListener('click',()=>{hideMenu();studio.open('templates');});
 
 // Bootstrap
 function init() {
@@ -2173,5 +2250,6 @@ function init() {
   updateUI();
   fitBoard();
   connectMCP();
+  studio.init();
 }
 init();

@@ -12,7 +12,7 @@ export function materializeNode(n,registry=local,{infer=true}={}){
   if(component!==undefined&&typeof component!=='string')throw Error('Agent component must be a catalog ID or name');
   let found=component?registry.resolve(component,category):null;
   if(component&&(!found?.entry))throw Error('Unknown or ambiguous component: '+component+'; use search_components');
-  if(!component&&infer&&typeof n.label==='string'){
+  if(!component&&infer&&typeof n.label==='string'&&!['frame','image','freehand','text','sticky'].includes(n.kind)){
     const name=n.label.trim().split(/\s*(?:\n|\(| — | – )/)[0];
     found=registry.exact(name,category);
   }
