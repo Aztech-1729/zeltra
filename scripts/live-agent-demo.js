@@ -4,7 +4,7 @@ const url='http://127.0.0.1:'+PORT;
 const sessionResponse=await fetch(url+'/api/session');
 if(!sessionResponse.ok)throw Error('Run npm start first');
 const session=await sessionResponse.json();
-if(session.service!=='zeltra-bridge-v4')throw Error('Unexpected bridge');
+if(session.service!=='zeltra-bridge-v5')throw Error('Unexpected bridge');
 async function call(name,args={}){
   const r=await fetch(url+'/api/tool',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.token},body:JSON.stringify({name,args})});
   const result=await r.json();if(!r.ok)throw Error(result.error);return JSON.parse(result.text);

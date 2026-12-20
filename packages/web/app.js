@@ -714,6 +714,7 @@ function pasteClipboard(targetWorld = null) {
     return createNode({
       ...structuredClone(n),
       id: newId,
+      workflow: undefined, // copied cards are visuals, not duplicate live task IDs
       groupId: newGroup,
       locked: false,
       x: snap(n.x + dx),
@@ -1018,6 +1019,8 @@ contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
 
 // UI Update
 function updateUI() {
+  const planCount=state.doc.nodes.filter(n=>n.workflow?.type==='plan'&&n.workflow.planId===n.id).length;
+  const planLink=document.getElementById('studio-workspace');if(planLink){planLink.title=planCount+' project plans · open live workspace';planLink.setAttribute('aria-label',planLink.title);}
   const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
   if(boardName)boardName.textContent=state.doc.title;
   if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
@@ -2040,7 +2043,7 @@ async function connectMCP() {
     const response = await fetch('/api/session', { cache: 'no-store' });
     if (!response.ok) throw Error('Bridge unavailable');
     const session = await response.json();
-    if (session.service !== 'zeltra-bridge-v4' || typeof session.token !== 'string') throw Error('Invalid bridge');
+    if (session.service !== 'zeltra-bridge-v5' || typeof session.token !== 'string') throw Error('Invalid bridge');
     if(typeof session.version==='string'){window.ZeltraAI.version=session.version;const pill=document.querySelector('.version-pill');if(pill)pill.textContent='v'+session.version;}
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?token=' + encodeURIComponent(session.token));
     state.ws = ws;
