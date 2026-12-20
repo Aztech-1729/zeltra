@@ -246,7 +246,7 @@ test('connector review, contextual insertion and preinstalled native assets',asy
     // Browser authorization rejects unknown pack even with UI token.
     const invalid=await p.evaluate(async()=>{const s=await (await fetch('/api/session')).json();const r=await fetch('/api/asset-job',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'install',target:'unknown-pack'})});return r.status;});
     expect(invalid).toBe(400);
-    const packs=await tool('list_component_packs',{});expect(packs.status).toBe(200);const native=JSON.parse(packs.body.text);expect(native.nativeCollections).toBe(296);expect(native.nativeTotal).toBeGreaterThan(100000);
+    const packs=await tool('list_component_packs',{});expect(packs.status).toBe(200);const native=JSON.parse(packs.body.text);expect(native.nativeStorage).toBe('compressed');expect(native.nativeCollections).toBe(296);expect(native.nativeTotal).toBe(590479);
     const preinstalled=await tool('get_component',{id:'lucide:database'});expect(preinstalled.status).toBe(200);expect(JSON.parse(preinstalled.body.text).component.id).toBe('lucide:database');
     await p.locator('[data-library-tab="components"]').click();
     await p.locator('#component-pack-filter').selectOption('lucide');await p.locator('#component-query').fill('database');

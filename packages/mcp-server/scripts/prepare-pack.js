@@ -13,8 +13,9 @@ const archiveFile=path.join(sourceComponents,'native-assets.zasset');
 const credits=path.join(sourceComponents,'native-credits');
 if(!fs.existsSync(archiveFile)||!fs.existsSync(path.join(credits,'build-metrics.json')))execFileSync(process.execPath,[path.join(repoRoot,'scripts','build-native-index.js')],{stdio:'inherit'});
 const {openArchive}=await import('../../components/native-archive.js');
+const {ICONIFY_VERSION,LOBE_VERSION}=await import('../../components/native-assets.js');
 const verified=openArchive(archiveFile);
-if(verified.index.total!==590479||Object.keys(verified.index.collections).length!==296||verified.index.skipped!==77670)throw Error('Incomplete native archive: rebuild with npm run assets:index');
+if(verified.index.iconify!==ICONIFY_VERSION||verified.index.lobe!==LOBE_VERSION||verified.index.total!==590479||Object.keys(verified.index.collections).length!==296||verified.index.skipped!==77670)throw Error('Incomplete native archive: rebuild with npm run assets:index');
 
 fs.rmSync(vendorRoot, { recursive: true, force: true });
 fs.mkdirSync(vendorRoot, { recursive: true });
