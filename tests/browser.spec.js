@@ -1,3 +1,4 @@
+import {assistantIntro} from '../packages/components/professional-fixture.js';
 import {test,expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -249,5 +250,38 @@ test('connector review, contextual insertion and browser-authorized upstream pac
     await p.locator('[data-library-tab="components"]').click();
     await p.locator('#component-pack-filter').selectOption('lucide');await p.locator('#component-query').fill('database');
     await expect(p.locator('[data-component-id="lucide:database"]')).toBeVisible();
+  }finally{await c.close();}
+});
+
+
+test('professional reference diagram renders and exports clean light/dark native art',async({browser},testInfo)=>{
+  test.setTimeout(60000);
+  const c=await browser.newContext({viewport:{width:1600,height:1000}});
+  try{
+    const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+    await p.goto(url);await live(p);
+    await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'professional-reference',title:'Assistant experience',nodes:[],edges:[],history:[],spatialPrompts:[]}));
+    await expect.poll(async()=>(await read()).boardId).toBe('professional-reference');
+    const result=await tool('propose_diagram',assistantIntro);expect(result.status,JSON.stringify(result.body)).toBe(200);
+    const info=JSON.parse(result.body.text);expect(info.added.length).toBe(8);
+    expect(info.quality.issues.filter(x=>['overlap','text-overflow','small-text'].includes(x.type))).toEqual([]);
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.length)).toBe(8);
+    expect((await tool('resolve_diff',{all:true,decision:'accept'})).status).toBe(403);
+    await p.locator('#btn-accept-all').click();
+    await expect.poll(async()=>(await read()).nodes.every(n=>n.diff.state==='committed')).toBe(true);
+    const svg=await p.evaluate(()=>window.ZeltraAI.exportSVG({theme:'light'}));
+    expect(svg).toContain('ME, HERE TO HELP');expect(svg).toContain('data-zeltra-presentation="card"');expect(svg).not.toContain('…');
+    fs.writeFileSync(testInfo.outputPath('professional-reference.svg'),svg);
+    const png=await p.evaluate(()=>window.ZeltraAI.exportPNG({theme:'light'}));
+    expect(png).toMatch(/^data:image\/png;base64,/);
+    fs.writeFileSync(testInfo.outputPath('professional-reference.png'),Buffer.from(png.split(',')[1],'base64'));
+    // The same board can also be rendered with dark presentation cards.
+    await p.evaluate(()=>{const d=window.ZeltraAI.getBoard();d.nodes.forEach(n=>{n.style.theme='dark';});window.ZeltraAI.setBoard(d);});
+    await expect.poll(async()=>(await read()).nodes.every(n=>n.style.theme==='dark')).toBe(true);
+    const dark=await p.evaluate(()=>window.ZeltraAI.exportPNG({theme:'dark'}));
+    fs.writeFileSync(testInfo.outputPath('professional-dark.png'),Buffer.from(dark.split(',')[1],'base64'));
+    if(await p.locator('#component-library').isVisible())await p.locator('#component-close').click();
+    await p.screenshot({path:testInfo.outputPath('professional-studio.png')});
+    expect(errors).toEqual([]);
   }finally{await c.close();}
 });
