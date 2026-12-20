@@ -2,6 +2,17 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.4.1] — 2026-12-20
+
+### Fixed — Multi-Window Sync, Smooth 60fps AI Cursors & Full Bug Sweep
+- **Multi-window sync & history doubling**: Fixed `autoAcceptAI` synchronously resolving proposals on incoming WS `doc_update` (preventing cross-window HTTP `409` lockups and duplicate `resolve_accept` history entries). Added `sync.dirtySource` tracking (clean clients always adopt authoritative server state), Undo/Auto-Accept race guard, and WebSocket `{ type: 'sync_request' }` resync on focus/visibility/reconnect.
+- **No-cache headers & live cursor replay (`bridge.js`)**: Sent `Cache-Control: no-store, no-cache, must-revalidate`, `Pragma: no-cache`, and `Expires: 0` on all static/JSON responses; added fast-path `move_agent_cursor` with `ts`, 30s in-memory `liveCursors` replay (capped at 64) for late-joining windows, and dead-socket pruning during broadcast.
+- **Smooth 60fps AI cursors (`app.js`, `renderer.js`)**: Added `requestAnimationFrame` lerp interpolation, tapered quadratic glowing motion trails, pulse rings, zoom-invariant arrows & badges (`15%–400%`), preserved across `doc_update`, and paused when hidden.
+- **Dark-mode cylinders, diff pills & Canvas↔SVG parity (`renderer.js`, `exporter.js`, `presentation.js`)**: Exported `adaptFillForDark` / `adaptStrokeForDark` so light database cylinders (`PostgreSQL`/`Redis`) and shapes adapt cleanly to hue-matched obsidian tones in both Dark Canvas and SVG exports while preserving Light Mode and sticky notes. Added SVG `<clipPath>` for card stripes/text, SVG frame & edge pill parity, and compact low-zoom diff badges.
+- **Typed diagrams, markdown & engine hardening (`typed-diagrams.js`, `workflow.js`, `router.js`, `interop.js`, `typography.js`, `merge.js`, `professional.js`, `diagram.js`, `layout.js`)**: Fixed sequence `1. 1.` double-numbering (preserving decimals like `2.5 Gbps`), BPMN dark/auto contrast, `projectPlanMarkdown` over-escaping (keeps `<`/`>` escaped), `router.js` non-finite/coincident guards & `orthogonalSVGPath`, quote-aware Mermaid arrow parsing + richer Excalidraw round-trip, `contrastInk` alpha compositing, and `Object.hasOwn` merge safety.
+- **Web UI & server hardening (`app.js`, `studio.js`, `styles.css`, `git.js`, `architecture.js`, `pack-jobs.js`, `workspace.js`, `zeltra-mcp.js`)**: Fixed `'w'`/`'n'` resize anchoring, `startReplay()` timer leak, `0.12` zoom-out floor, rapid right-click `InvalidStateError`, inline editor clamping, `studio.js` `401` token refresh, zero-overlap responsive HUD stacking (`760px`–`1440px`, keeping `v0.4.1`/`LOCAL LIVE`/`MCP Live` visible in narrow floating windows), missing MIME types, Windows `EPERM`/`EBUSY` atomic rename retries, null-byte/origin-form checks, binary skipping, ESM `.js→.ts` import resolution, and `pack-jobs` sync-launch recovery.
+- **Verification**: `73/73` unit/integration tests, dual Chrome CDP E2E (Dark + Light, `960×720`/`1280×820`/`1360×820`, `0` HUD overlaps, `0` console/CSP errors, `42/42` cursor fanout, `3/3` late-join replay).
+
 ## [0.4.0] — 2026-12-20
 
 ### Added — Professional Compiler, 590k Offline Library, Canvas-Only Plans & Production Hardening

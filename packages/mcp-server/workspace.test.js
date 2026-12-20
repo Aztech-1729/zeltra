@@ -31,4 +31,6 @@ test('launchWorkspace opens a floating app window strictly for local canvas root
   const fallback=launchWorkspace(4477,'/?planId=plan%3Aone',{platform:'linux',spawnFn:mock,existsFn:()=>false});
   assert.equal(fallback.requested,true);assert.equal(fallback.mode,'default');
   assert.equal(called.cmd,'xdg-open');assert.deepEqual(called.args,['http://127.0.0.1:4477/?planId=plan%3Aone']);
+  const view=createWorkspaceView(workflow,engine);
+  assert.throws(()=>view({doc:createDocument(),revision:0,storeId:'s'},{forceNewWindow:'yes'},4477),/Invalid forceNewWindow/);
 });

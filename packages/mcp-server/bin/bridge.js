@@ -7,11 +7,24 @@ import path from 'node:path';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
 const MAGIC='zeltra-bridge-v5';
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.map':'application/json; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
-const validCursor=m=>typeof m.agentId==='string'&&[m.x,m.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6);
+const validCursor=m=>typeof m.agentId==='string'&&m.agentId.length>0&&[m.x,m.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6);
+const safeId=v=>typeof v==='string'&&v.length>0&&v.length<=128?v:undefined;
+const CURSOR_TTL_MS=30_000;
+const MAX_LIVE_CURSORS=64;
+const NO_CACHE={'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Content-Type-Options':'nosniff'};
+function renameWithRetrySync(tmp,dest,attempts=5){
+  for(let i=0;i<attempts;i++){
+    try{fs.renameSync(tmp,dest);return;}
+    catch(err){
+      if(i===attempts-1||!['EPERM','EBUSY','EACCES'].includes(err.code))throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15*(i+1));
+    }
+  }
+}
 
 export function encodeFrame(payload,opcode=1) {
   const data=Buffer.isBuffer(payload)?payload:Buffer.from(payload);
@@ -71,7 +84,7 @@ function createStore(file,makeDocument,validate){
     if(file!==':memory:'){
       const dir=path.dirname(path.resolve(file));fs.mkdirSync(dir,{recursive:true,mode:0o700});
       const tmp=path.join(dir,'.zeltra-'+crypto.randomUUID()+'.tmp');
-      try{fs.writeFileSync(tmp,content,{mode:0o600,flag:'wx',flush:true});fs.renameSync(tmp,path.resolve(file));}
+      try{fs.writeFileSync(tmp,content,{mode:0o600,flag:'wx',flush:true});renameWithRetrySync(tmp,path.resolve(file));}
       finally{try{fs.unlinkSync(tmp);}catch{}}
     }
   }
@@ -87,6 +100,7 @@ function createStore(file,makeDocument,validate){
 }
 
 export async function discoverBridge(port){
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid bridge port');
   const r=await fetch('http://127.0.0.1:'+port+'/api/session',{signal:AbortSignal.timeout(1500)});
   if(!r.ok)throw Error('Session unavailable');
   const s=await r.json();
@@ -95,8 +109,8 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.4.0',workspaceView,launchWorkspace,humanTaskUpdate}){
-  const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.4.1',workspaceView,launchWorkspace,humanTaskUpdate}){
+  const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set(), liveCursors=new Map();
   let store,session,lastLaunch=0;
   const rootReal=fs.realpathSync(root);
   function allowed(req){
@@ -106,27 +120,51 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       && !['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
   }
   const authorized=req=>same(req.headers.authorization,'Bearer '+token);
-  const json=(res,status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
+  const json=(res,status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8',...NO_CACHE});res.end(JSON.stringify(obj));};
+  function pruneClients(){
+    for(const s of clients)if(s.destroyed||!s.writable)clients.delete(s);
+    return clients.size;
+  }
   function sendFrame(socket,frame,byteLen){
-    if(socket.destroyed)return;
-    if(socket.writableLength>MAX_BYTES*2||byteLen>MAX_BYTES){socket.destroy();return;}
-    socket.write(frame);
+    if(socket.destroyed||!socket.writable){clients.delete(socket);return;}
+    if(socket.writableLength>MAX_BYTES*2||byteLen>MAX_BYTES){clients.delete(socket);socket.destroy();return;}
+    try{socket.write(frame);}catch{clients.delete(socket);socket.destroy();}
   }
   function send(socket,obj){
-    if(socket.destroyed)return;
+    if(socket.destroyed||!socket.writable){clients.delete(socket);return;}
     const payload=JSON.stringify(obj),len=Buffer.byteLength(payload);
-    if(socket.writableLength>MAX_BYTES*2||len>MAX_BYTES){socket.destroy();return;}
-    socket.write(encodeFrame(payload));
+    if(socket.writableLength>MAX_BYTES*2||len>MAX_BYTES){clients.delete(socket);socket.destroy();return;}
+    try{socket.write(encodeFrame(payload));}catch{clients.delete(socket);socket.destroy();}
   }
   const snapshot=(extra={})=>({type:'doc_update',...store.get(),...extra});
+  function recordCursor(agentId,x,y){
+    const ts=Date.now();
+    for(const [k,v] of liveCursors)if(ts-v.ts>CURSOR_TTL_MS)liveCursors.delete(k);
+    if(!liveCursors.has(agentId)&&liveCursors.size>=MAX_LIVE_CURSORS){
+      const oldest=liveCursors.keys().next().value;
+      if(oldest!==undefined)liveCursors.delete(oldest);
+    }
+    liveCursors.delete(agentId);
+    liveCursors.set(agentId,{x,y,ts});
+    return ts;
+  }
+  function sendActiveCursors(socket){
+    if(!liveCursors.size)return;
+    const now=Date.now(),agents=store.get().doc.agents||[];
+    for(const [agentId,cur] of liveCursors){
+      if(now-cur.ts>CURSOR_TTL_MS||!agents.some(a=>a.id===agentId)){liveCursors.delete(agentId);continue;}
+      send(socket,{type:'cursor_move',agentId,x:cur.x,y:cur.y,ts:cur.ts});
+    }
+  }
   function broadcast(obj){
-    if(!clients.size)return;
+    if(!pruneClients())return;
     const payload=JSON.stringify(obj),len=Buffer.byteLength(payload);
     if(len>MAX_BYTES)return;
     const frame=encodeFrame(payload);
-    for(const s of clients)sendFrame(s,frame,len);
+    for(const s of [...clients])sendFrame(s,frame,len);
   }
   function call(name,args={}){
+    if(typeof name!=='string'||!name)throw fail('Tool name must be a non-empty string');
     if(!args||typeof args!=='object'||Array.isArray(args))throw fail('Tool arguments must be an object');
     if(name==='resolve_diff')throw fail('Human review required in Zeltra UI',403);
     const current=store.get();
@@ -135,9 +173,10 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       if(!workspaceView)throw fail('Workspace unavailable');
       const result=workspaceView(current,args,session.port);
       if(args.openBrowser===true){
-        if(clients.size>0&&args.forceNewWindow!==true){
+        const liveClients=pruneClients();
+        if(liveClients>0&&args.forceNewWindow!==true){
           broadcast({type:'focus_plan',planId:result.plan?.id??null,view:result.view});
-          result.launch={requested:false,reused:true,clients:clients.size,message:'Reused open Zeltra canvas window and focused workspace.'};
+          result.launch={requested:false,reused:true,clients:liveClients,message:'Reused open Zeltra canvas window and focused workspace.'};
         }else if(Date.now()-lastLaunch<2000){
           result.launch={requested:false,message:'A browser launch was requested recently; use the URL.'};
         }else{
@@ -147,11 +186,16 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }
       return JSON.stringify(result);
     }
+    if(name==='move_agent_cursor'){
+      if(typeof args.agentId!=='string'||!(current.doc.agents||[]).some(a=>a.id===args.agentId))throw fail('Unknown agent');
+      if(!validCursor(args))throw fail('Invalid cursor coordinates');
+      const ts=recordCursor(args.agentId,args.x,args.y);
+      broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y,ts});
+      return JSON.stringify({ok:true});
+    }
     const doc=structuredClone(current.doc);
     const text=runTool(doc,name,args);
-    if(name==='move_agent_cursor'){
-      broadcast({type:'cursor_move',agentId:args.agentId,x:args.x,y:args.y});
-    }else if(['propose_diagram_diff','propose_diagram','propose_typed_diagram','propose_project_plan','update_task_status'].includes(name)||(['auto_layout','refine_diagram'].includes(name)&&args.apply===true)){
+    if(['propose_diagram_diff','propose_diagram','propose_typed_diagram','propose_project_plan','update_task_status'].includes(name)||(['auto_layout','refine_diagram'].includes(name)&&args.apply===true)){
       if(name!=='update_task_status'||!JSON.parse(text).unchanged){store.replace(doc,current.revision,current.storeId);broadcast(snapshot());}
     }
     return text;
@@ -166,6 +210,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
   const server=http.createServer(async(req,res)=>{
     try{
       if(!session||!allowed(req))return json(res,403,{error:'Forbidden host or origin'});
+      if(typeof req.url!=='string'||!req.url.startsWith('/'))return json(res,400,{error:'Invalid request target'});
       const url=new URL(req.url,'http://'+req.headers.host);
       if(url.pathname==='/api/session'&&req.method==='GET'){
         if(req.headers['sec-fetch-site']==='same-origin' && req.headers['sec-fetch-mode']==='cors')
@@ -174,7 +219,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         if(req.headers.origin||req.headers['sec-fetch-site'])return json(res,403,{error:'Use the same-origin browser UI'});
         return json(res,200,session);
       }
-      if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
+      if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:pruneClients()});
       if(url.pathname==='/api/workspace'){
         if(!workspaceView)return json(res,404,{error:'Workspace unavailable'});
         if(!same(req.headers.authorization,'Bearer '+browserToken)||req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-mode']!=='cors')return json(res,403,{error:'Same-origin browser workspace authorization required'});
@@ -221,6 +266,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }
       if(req.method!=='GET'&&req.method!=='HEAD')return json(res,405,{error:'Method not allowed'});
       const clean=decodeURIComponent(url.pathname);
+      if(clean.includes('\0'))return json(res,403,{error:'Forbidden path'});
       const relative=clean==='/'?'web/index.html':clean.startsWith('/packages/')?clean.slice(10):/^\/(engine|schema|components)\//.test(clean)?clean.slice(1):'web'+clean;
       const parts=relative.split('/');
       if(!['web','engine','schema','components'].includes(parts[0])||parts.some(p=>!p||p==='..'||p.startsWith('.')||p.includes('\\')))return json(res,403,{error:'Forbidden path'});
@@ -234,7 +280,7 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       if(within.startsWith('..')||path.isAbsolute(within)||!publicRoot||!fs.statSync(real).isFile())return json(res,403,{error:'Forbidden path'});
       const type=mime[path.extname(real).toLowerCase()];
       if(!type)return json(res,404,{error:'Not found'});
-      res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      res.writeHead(200,{'Content-Type':type,...NO_CACHE,
         'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://127.0.0.1:"+session.port+" ws://localhost:"+session.port+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
       if(req.method==='HEAD')return res.end();
       fs.createReadStream(real).on('error',()=>res.destroy()).pipe(res);
@@ -253,25 +299,31 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }
       const accept=crypto.createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
       socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');
-      clients.add(socket);socket.setNoDelay(true);socket.setKeepAlive(true,30000);send(socket,snapshot());
+      clients.add(socket);socket.setNoDelay(true);socket.setKeepAlive(true,30000);send(socket,snapshot());sendActiveCursors(socket);
       const decoder=createFrameDecoder(raw=>{
         let msg;
         try{
           msg=safeJson(raw);
           if(msg.type==='doc_update'){
             store.replace(msg.doc,msg.revision,msg.storeId);
-            broadcast(snapshot({requestId:msg.requestId,clientId:msg.clientId}));
+            broadcast(snapshot({requestId:safeId(msg.requestId),clientId:safeId(msg.clientId)}));
           }else if(msg.type==='cursor_move'&&validCursor(msg)&&store.get().doc.agents.some(a=>a.id===msg.agentId)){
-            broadcast({type:'cursor_move',agentId:msg.agentId,x:msg.x,y:msg.y});
+            const ts=recordCursor(msg.agentId,msg.x,msg.y);
+            broadcast({type:'cursor_move',agentId:msg.agentId,x:msg.x,y:msg.y,ts});
+          }else if(msg.type==='sync_request'){
+            send(socket,snapshot({requestId:safeId(msg.requestId)}));
+            sendActiveCursors(socket);
           }else throw fail('Unsupported bridge message');
-        }catch(err){send(socket,{type:err.status===409?'conflict':'error',error:err.message,requestId:msg?.requestId,...(err.status===409?store.get():{})});}
+        }catch(err){send(socket,{type:err.status===409?'conflict':'error',error:err.message,requestId:safeId(msg?.requestId),...(err.status===409?store.get():{})});}
       },(op,data)=>{
-        if(socket.destroyed)return;
-        if(op===9)socket.write(encodeFrame(data,10));
-        if(op===8){clients.delete(socket);socket.end(encodeFrame(Buffer.alloc(0),8));}
+        if(socket.destroyed||!socket.writable){clients.delete(socket);return;}
+        try{
+          if(op===9)socket.write(encodeFrame(data,10));
+          if(op===8){clients.delete(socket);socket.end(encodeFrame(Buffer.alloc(0),8));}
+        }catch{clients.delete(socket);socket.destroy();}
       });
       const feed=chunk=>{try{decoder(chunk);}catch{clients.delete(socket);if(!socket.destroyed)socket.end(encodeFrame(Buffer.from([3,234]),8));socket.destroy();}};
-      socket.on('data',feed);socket.on('close',()=>clients.delete(socket));socket.on('error',()=>{clients.delete(socket);socket.destroy();});
+      socket.on('data',feed);socket.on('end',()=>clients.delete(socket));socket.on('close',()=>clients.delete(socket));socket.on('error',()=>{clients.delete(socket);socket.destroy();});
       if(head.length)feed(head);
     }catch{socket.destroy();}
   });
@@ -285,6 +337,6 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }catch(err){server.closeAllConnections?.();server.close();throw err;}
     },
     call,
-    close(){packJobs?.close();for(const s of clients)s.destroy();server.closeAllConnections();server.close();}
+    close(){packJobs?.close();for(const s of clients)s.destroy();clients.clear();liveCursors.clear();server.closeAllConnections?.();server.close();}
   };
 }

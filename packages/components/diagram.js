@@ -54,7 +54,8 @@ export function compileDiagram(spec,{registry=local,existing={nodes:[],edges:[]}
   if(spec.layout==='manual'){
     if(spec.nodes.some(n=>![n.x,n.y].every(Number.isFinite)))throw Error('Manual layout requires x/y for every node');
   }else{
-    const maxX=existing.nodes.length?Math.max(...existing.nodes.map(n=>n.x+n.w))+160:0;
+    const finiteExisting=existing.nodes.filter(n=>Number.isFinite(n?.x)&&Number.isFinite(n?.w));
+    const maxX=finiteExisting.length?Math.max(...finiteExisting.map(n=>n.x+n.w))+160:0;
     const origin=spec.origin||{x:maxX,y:0};
     // Preserve explicit port orientation and manual/sketch compatibility.
     if(direction==='auto'&&edges.some(e=>e.fromPort||e.toPort)){const p=edges.find(e=>e.fromPort||e.toPort);direction=['north','south'].includes(p.fromPort||p.toPort)?'TB':'LR';}

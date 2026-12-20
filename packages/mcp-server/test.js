@@ -51,8 +51,9 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     assert.equal(snapshot.revision,1);assert.equal(snapshot.doc.nodes.length,1);
     assert.equal((await fetch(base+'/packages/mcp-server/bin/bridge.js')).status,403);
     for(const name of ['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js','professional.js']){
-      const asset=await fetch(base+'/components/'+name);assert.equal(asset.status,200,name);assert.match(asset.headers.get('content-type'),/javascript/);await asset.text();
+      const asset=await fetch(base+'/components/'+name);assert.equal(asset.status,200,name);assert.match(asset.headers.get('content-type'),/javascript/);assert.match(asset.headers.get('cache-control')||'',/no-store/);assert.equal(asset.headers.get('pragma'),'no-cache');await asset.text();
     }
+    const indexRes=await fetch(base+'/');assert.equal(indexRes.status,200);assert.match(indexRes.headers.get('cache-control')||'',/no-store.*no-cache.*must-revalidate/);assert.equal(indexRes.headers.get('pragma'),'no-cache');assert.equal(indexRes.headers.get('expires'),'0');await indexRes.text();
     assert.equal((await fetch(base+'/components/installer.js')).status,403);
     assert.equal((await fetch(base+'/components/native-archive.js')).status,403);
     assert.equal((await fetch(base+'/components/native-assets.zasset')).status,403);
@@ -61,6 +62,115 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     const restored=await (await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json();
     assert.equal(restored.revision,1);assert.equal(restored.storeId,snapshot.storeId);assert.equal(restored.doc.nodes[0].id,'a');
   }finally{b.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+function connectWS(port,token){
+  return new Promise((resolve,reject)=>{
+    const key=Buffer.alloc(16,7).toString('base64');
+    const socket=net.connect(port,'127.0.0.1');
+    const queue=[],waiters=[];
+    let upgraded=false,buf=Buffer.alloc(0);
+    const push=msg=>{if(waiters.length)waiters.shift()(msg);else queue.push(msg);};
+    const parseFrames=()=>{
+      while(buf.length>=2){
+        const op=buf[0]&15;let len=buf[1]&127,off=2;
+        if(len===126){if(buf.length<4)break;len=buf.readUInt16BE(2);off=4;}
+        else if(len===127){if(buf.length<10)break;len=Number(buf.readBigUInt64BE(2));off=10;}
+        if(buf.length<off+len)break;
+        const data=buf.subarray(off,off+len);buf=buf.subarray(off+len);
+        if(op===1)push(JSON.parse(data.toString('utf8')));
+        else if(op===10)push({__pong:data.toString('utf8')});
+      }
+    };
+    socket.on('error',reject);
+    socket.on('connect',()=>{
+      socket.write(`GET /ws?token=${encodeURIComponent(token)} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: http://127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    socket.on('data',chunk=>{
+      buf=Buffer.concat([buf,chunk]);
+      if(!upgraded){
+        const idx=buf.indexOf('\r\n\r\n');if(idx<0)return;
+        const head=buf.subarray(0,idx).toString('utf8');
+        if(!head.startsWith('HTTP/1.1 101'))return reject(Error('Upgrade failed: '+head));
+        upgraded=true;buf=buf.subarray(idx+4);
+        resolve({
+          send(obj){socket.write(frame(JSON.stringify(obj)));},
+          ping(text='hi'){socket.write(frame(text,9));},
+          next(timeoutMs=3000){
+            if(queue.length)return Promise.resolve(queue.shift());
+            return new Promise((res,rej)=>{
+              const t=setTimeout(()=>rej(Error('WS message timeout')),timeoutMs);
+              waiters.push(m=>{clearTimeout(t);res(m);});
+            });
+          },
+          close(){socket.destroy();}
+        });
+      }
+      parseFrames();
+    });
+  });
+}
+
+test('multi-client WS broadcasts cursors, replays live cursors on connect and handles sync_request',async()=>{
+  const b=createBridge({...opts,stateFile:':memory:'});
+  let c1,c2,c3;
+  try{
+    const s=await b.start(),base='http://127.0.0.1:'+s.port;
+    const browser=await (await fetch(base+'/api/session',{headers:{'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'cors'}})).json();
+    const headers={Authorization:'Bearer '+s.token,'Content-Type':'application/json'};
+    const call=(name,args)=>fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name,args})});
+
+    c1=await connectWS(s.port,browser.token);
+    c2=await connectWS(s.port,browser.token);
+    const s1=await c1.next(),s2=await c2.next();
+    assert.equal(s1.type,'doc_update');assert.equal(s2.type,'doc_update');
+    assert.equal(s1.storeId,s2.storeId);assert.equal(s1.revision,s2.revision);
+    assert.equal(s1.doc.nodes.length,s2.doc.nodes.length);
+
+    // Broadcast live cursor move to both connected clients with ts
+    assert.equal((await call('move_agent_cursor',{agentId:'agt_arch',x:120,y:240})).status,200);
+    const m1=await c1.next(),m2=await c2.next();
+    assert.equal(m1.type,'cursor_move');assert.equal(m1.agentId,'agt_arch');assert.equal(m1.x,120);assert.equal(m1.y,240);assert.ok(Number.isFinite(m1.ts));
+    assert.deepEqual(m2,m1);
+
+    // Late-joining third client receives authoritative snapshot + replayed live cursor
+    c3=await connectWS(s.port,browser.token);
+    const s3=await c3.next(),cur3=await c3.next();
+    assert.equal(s3.type,'doc_update');assert.equal(s3.storeId,s1.storeId);assert.equal(s3.revision,s1.revision);
+    assert.equal(cur3.type,'cursor_move');assert.equal(cur3.agentId,'agt_arch');assert.equal(cur3.x,120);assert.equal(cur3.y,240);
+
+    // Diagram proposal broadcasts to all 3 clients with exact matching revision
+    assert.equal((await call('propose_diagram_diff',{node:{id:'sync_n1'}})).status,200);
+    const [u1,u2,u3]=await Promise.all([c1.next(),c2.next(),c3.next()]);
+    for(const u of [u1,u2,u3]){
+      assert.equal(u.type,'doc_update');assert.equal(u.revision,1);assert.equal(u.doc.nodes.length,1);
+    }
+
+    // sync_request returns authoritative snapshot + active cursor without disturbing other sockets
+    c1.send({type:'sync_request',requestId:'req-1'});
+    const sr=await c1.next(),sc=await c1.next();
+    assert.equal(sr.type,'doc_update');assert.equal(sr.requestId,'req-1');assert.equal(sr.revision,1);
+    assert.equal(sc.type,'cursor_move');assert.equal(sc.agentId,'agt_arch');
+
+    // Overlong requestId is stripped instead of reflected
+    c1.send({type:'sync_request',requestId:'x'.repeat(200)});
+    const sr2=await c1.next();await c1.next();
+    assert.equal(sr2.type,'doc_update');assert.equal(sr2.requestId,undefined);
+
+    // Null-byte path and non-origin request target rejected cleanly; workspace.html returns 404
+    assert.equal((await fetch(base+'/web/%00secret.js')).status,403);
+    assert.equal((await fetch(base+'/workspace.html')).status,404);
+    assert.equal((await fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name:'',args:{}})})).status,400);
+    await assert.rejects(()=>discoverBridge(0),/Invalid bridge port/);
+
+    // Invalid cursor coordinates rejected cleanly
+    assert.equal((await call('move_agent_cursor',{agentId:'agt_arch',x:1e9,y:0})).status,400);
+    assert.equal((await call('move_agent_cursor',{agentId:'',x:0,y:0})).status,400);
+
+    // WebSocket ping receives pong frame (0x8a)
+    c1.ping('zping');
+    assert.deepEqual(await c1.next(),{__pong:'zping'});
+  }finally{c1?.close();c2?.close();c3?.close();b.close();}
 });
 
 

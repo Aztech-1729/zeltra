@@ -3,7 +3,7 @@
 export const SANS='system-ui, -apple-system, "Segoe UI", sans-serif';
 const wide=/[MW@%&QGOD]/, narrow=/[ilI1.,:;!|'`]/;
 export function estimateWidth(text,size,weight=500){
-  let units=0;for(const c of String(text)){const code=c.codePointAt(0);units+=/\s/.test(c)?.34:code>0x2fff?1.12:wide.test(c)?.88:narrow.test(c)?.36:/[A-Z]/.test(c)?.73:.61;}
+  let units=0;for(const c of String(text??'')){const code=c.codePointAt(0);units+=/\s/.test(c)?.34:code>0x2fff?1.12:wide.test(c)?.88:narrow.test(c)?.36:/[A-Z]/.test(c)?.73:.61;}
   return units*size*(weight>=650?1.05:1);
 }
 export function wrapLines(text,width,measure){
@@ -45,18 +45,29 @@ export function textBox(node){
   const {x,y,w,h}=node;const kind=node.kind;
   if(kind==='text')return {x,y,w:Math.max(.1,w),h:Math.max(.1,h),top:true};
   if(kind==='frame')return {x:x+14,y:y+7,w:Math.max(.1,w-28),h:Math.min(Math.max(.1,h-14),32),top:true};
-  if(kind==='diamond')return {x:x+w*.26,y:y+h*.26,w:w*.48,h:h*.48};
-  if(kind==='ellipse')return {x:x+w*.16,y:y+h*.16,w:w*.68,h:h*.68};
+  if(kind==='diamond')return {x:x+w*.26,y:y+h*.26,w:Math.max(.1,w*.48),h:Math.max(.1,h*.48)};
+  if(kind==='ellipse')return {x:x+w*.16,y:y+h*.16,w:Math.max(.1,w*.68),h:Math.max(.1,h*.68)};
   if(kind==='cylinder'){const ry=Math.min(16,h*.2);return {x:x+12,y:y+ry*1.55,w:Math.max(.1,w-24),h:Math.max(.1,h-ry*2.1)};}
   if(kind==='sticky')return {x:x+14,y:y+10,w:Math.max(.1,w-28),h:Math.max(.1,h-28)};
   return {x:x+12,y:y+9,w:Math.max(.1,w-24),h:Math.max(.1,h-18)};
 }
 export function contrastInk(fill,isDark=false){
   if(!fill||fill==='transparent'||fill==='none')return isDark?'#f1f5f9':'#17233c';
-  let m=String(fill).match(/^#([0-9a-f]{6}|[0-9a-f]{3})$/i);
-  let rgb;if(m){const s=m[1].length===3?Array.from(m[1]).map(c=>c+c).join(''):m[1];rgb=[0,2,4].map(i=>parseInt(s.slice(i,i+2),16));}
-  else{m=String(fill).match(/^rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/i);if(m)rgb=m.slice(1,4).map(Number);else if(fill.toLowerCase()==='black')rgb=[0,0,0];else if(fill.toLowerCase()==='white')rgb=[255,255,255];}
-  if(!rgb)return '#17233c';
-  const lum=rgb.map(x=>{const v=Math.max(0,Math.min(255,x))/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+  const bg=isDark?[12,18,32]:[243,247,252];
+  let m=String(fill).match(/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+  let rgb,alpha=1;
+  if(m){
+    const raw=m[1],s=raw.length<=4?Array.from(raw).map(c=>c+c).join(''):raw;
+    rgb=[0,2,4].map(i=>parseInt(s.slice(i,i+2),16));
+    if(s.length===8)alpha=parseInt(s.slice(6,8),16)/255;
+  }else{
+    m=String(fill).match(/^rgba?\(\s*(\d+(?:\.\d+)?)[, ]+\s*(\d+(?:\.\d+)?)[, ]+\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d+(?:\.\d+)?))?\s*\)/i);
+    if(m){rgb=m.slice(1,4).map(Number);if(m[4]!==undefined)alpha=Math.max(0,Math.min(1,Number(m[4])));}
+    else if(fill.toLowerCase()==='black')rgb=[0,0,0];
+    else if(fill.toLowerCase()==='white')rgb=[255,255,255];
+  }
+  if(!rgb)return isDark?'#f1f5f9':'#17233c';
+  const blended=rgb.map((c,i)=>c*alpha+bg[i]*(1-alpha));
+  const lum=blended.map(x=>{const v=Math.max(0,Math.min(255,x))/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
   return .2126*lum[0]+.7152*lum[1]+.0722*lum[2]>.179?'#111827':'#ffffff';
 }

@@ -23,6 +23,66 @@ export function getFontFamily(style = 'hand') {
   return '"Caveat", "Patrick Hand", "Segoe Print", "Bradley Hand", cursive';
 }
 
+function parseHexRGB(color) {
+  if (typeof color !== 'string') return null;
+  const m = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function relLuminance([r, g, b]) {
+  const lin = (v) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function rgbToHex(r, g, b) {
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+// Convert bright pastel/default fills (e.g. #e8f6ee, #f8fafc, #edf2ff) into deep hue-matched
+// obsidian-slate surfaces on dark canvases while preserving sticky notes and explicit dark/brand colors.
+export function adaptFillForDark(fill, kind = 'rectangle') {
+  if (!fill || fill === 'transparent' || fill === 'none' || kind === 'sticky') return fill;
+  const rgb = parseHexRGB(fill);
+  if (!rgb) return fill;
+  const lum = relLuminance(rgb);
+  if (lum <= 0.62) return fill;
+  // Blend into deep obsidian-slate matching presentation cards (#151b28) while preserving hue tint
+  const [r, g, b] = rgb;
+  const maxC = Math.max(r, g, b);
+  const minC = Math.min(r, g, b);
+  const chroma = maxC - minC;
+  const avg = (r + g + b) / 3;
+  // Neutral fills (#f8fafc, #ffffff) map directly to sleek card slate #182132
+  if (chroma < 10) return '#182132';
+  // Hue-matched deep tint: extract normalized hue vector and scale gently onto deep #111824
+  const dr = (r - avg) / Math.max(1, chroma);
+  const dg = (g - avg) / Math.max(1, chroma);
+  const db = (b - avg) / Math.max(1, chroma);
+  const strength = Math.min(28, 12 + chroma * 0.45);
+  return rgbToHex(20 + dr * strength, 28 + dg * strength, 40 + db * strength);
+}
+
+export function adaptStrokeForDark(stroke) {
+  if (!stroke || stroke === 'transparent' || stroke === 'none') return '#cbd5e1';
+  const low = stroke.toLowerCase();
+  if (['#0f172a', '#1e293b', '#1e1e1e', '#111827', '#000000'].includes(low)) return '#cbd5e1';
+  const rgb = parseHexRGB(stroke);
+  if (!rgb) return stroke;
+  if (relLuminance(rgb) >= 0.25) return stroke;
+  // Gently lift dark colored borders (like #17835c) so they stay crisp on dark canvas
+  return rgbToHex(
+    rgb[0] + (235 - rgb[0]) * 0.34,
+    rgb[1] + (242 - rgb[1]) * 0.34,
+    rgb[2] + (248 - rgb[2]) * 0.34
+  );
+}
+
 export function resolveInk(color, isDark, hasOpaqueFill = false) {
   if (!color || color === 'transparent') return isDark ? '#e2e8f0' : '#0f172a';
   if (isDark && !hasOpaqueFill) {
@@ -179,27 +239,40 @@ const DIFF_PALETTE = {
   deleted: { border: '#ef4444', glow: 'rgba(239, 68, 68, 0.24)', badgeBg: '#ef4444', text: '− REMOVED' },
 };
 
-function drawDiffBadge(ctx, x, y, w, diffState, zoom = 1) {
+function drawDiffBadge(ctx, x, y, w, diffState, zoom = 1, isDark = false) {
   const cfg = DIFF_PALETTE[diffState];
   if (!cfg) return;
-  const padX = 7;
-  const bh = 20;
+  const safeZoom = Math.max(0.12, Number.isFinite(zoom) ? zoom : 1);
+  // Keep badge compact and legible at low zoom without ballooning over nearby arrows on dense boards
+  const s = safeZoom < 0.55 ? Math.min(1.55, 0.55 / Math.max(0.25, safeZoom)) : 1;
+  const padX = 5.5;
+  const bh = 16;
   ctx.save();
-  ctx.font = '700 10.5px "Inter", system-ui, sans-serif';
+  ctx.font = '700 9.2px "Inter", system-ui, sans-serif';
   const tw = ctx.measureText(cfg.text).width;
   const bw = tw + padX * 2;
-  const bx = x + w - bw + 6;
-  const by = y - bh - 5;
+  const bx = x + w - bw * s;
+  const by = y - bh * s - 4 * s;
 
+  ctx.translate(bx, by);
+  ctx.scale(s, s);
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.55)' : 'rgba(15,23,42,0.18)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1;
   ctx.fillStyle = cfg.badgeBg;
   ctx.beginPath();
-  ctx.roundRect(bx, by, bw, bh, 999);
+  ctx.roundRect(0, 0, bw, bh, 999);
   ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = isDark ? 'rgba(15,23,42,0.7)' : 'rgba(255,255,255,0.92)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(cfg.text, bx + bw / 2, by + bh / 2 + 0.5);
+  ctx.fillText(cfg.text, bw / 2, bh / 2 + 0.4);
   ctx.restore();
 }
 
@@ -235,10 +308,12 @@ function drawLockBadge(ctx, x, y, isDark = false) {
 export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = true, onImageLoad, isSelected = false } = {}) {
   const rng = mulberry32(node.seed || 42);
   const st = node.style || {};
-  const fill = st.fill || 'transparent';
+  const rawFill = st.fill || 'transparent';
+  const fill = isDark && node.kind !== 'frame' ? adaptFillForDark(rawFill, node.kind) : rawFill;
   const hasFill = fill && fill !== 'transparent';
-  const stroke = resolveInk(st.stroke || '#0f172a', isDark, false);
-  const labelInk = hasFill && node.kind !== 'frame' ? contrastInk(fill,isDark) : resolveInk(st.stroke || '#0f172a', isDark, false);
+  const rawStroke = st.stroke || '#0f172a';
+  const stroke = isDark && node.kind !== 'frame' && node.kind !== 'sticky' ? adaptStrokeForDark(rawStroke) : resolveInk(rawStroke, isDark, false);
+  const labelInk = hasFill && node.kind !== 'frame' ? contrastInk(fill, isDark) : resolveInk(rawStroke, isDark, false);
   const sw = st.strokeWidth ?? 2;
   const roughness = st.roughness ?? 1;
   const diffState = showDiff ? node.diff?.state || 'committed' : 'committed';
@@ -270,9 +345,13 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   ctx.lineJoin = 'round';
   applyDash(ctx, st.strokeStyle || 'solid', sw);
 
+  const compNode = isDark && node.component
+    ? { ...node, style: { ...st, fill: adaptFillForDark(st.fill || '#edf2ff', node.kind), stroke: adaptStrokeForDark(st.stroke || '#64748b') } }
+    : node;
+
   if (renderPresentation(ctx,node,{isDark})) {
     // Native presentation geometry; review overlays remain outside the card.
-  } else if (node.component && renderComponentCard(ctx,node,{isDark})) {
+  } else if (node.component && renderComponentCard(ctx,compNode,{isDark})) {
     // The branded card is native Canvas geometry; diff and lock overlays follow.
   } else if (node.kind === 'frame') {
     ctx.save();
@@ -544,7 +623,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
   ctx.restore();
 
   if (diffState !== 'committed' && node.kind !== 'freehand') {
-    drawDiffBadge(ctx, x, y, w, diffState, zoom);
+    drawDiffBadge(ctx, x, y, w, diffState, zoom, isDark);
   }
   if (node.locked === true) {
     drawLockBadge(ctx, x, y, isDark);
@@ -740,56 +819,216 @@ export function renderSpatialPrompt(ctx, sp) {
   ctx.restore();
 }
 
-export function renderAgentCursor(ctx, agent, trail = []) {
+export function renderAgentCursor(ctx, agent, trail = [], opts = {}) {
   if (!agent?.cursor?.active) return;
   const { x, y } = agent.cursor;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const color = agent.color || '#8b5cf6';
+  const safeZoom = Math.max(0.1, Number.isFinite(opts.zoom) ? opts.zoom : 1);
+  const invScale = 1 / safeZoom;
+  // Screen-space invariant scale so arrows and badges stay razor-sharp even at 15%-30% fit-to-screen zoom
+  const uiScale = safeZoom < 1 ? invScale : Math.max(0.72, Math.pow(invScale, 0.88));
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const isDark = Boolean(opts.isDark);
+  const trailMaxAgeMs = Number.isFinite(opts.trailMaxAgeMs) ? opts.trailMaxAgeMs : 1650;
+  const idleFade = Number.isFinite(opts.idleFade) ? Math.max(0, Math.min(1, opts.idleFade)) : 1;
+  const pulseActive = opts.pulse !== false;
+  const lastMoveTs = Number.isFinite(agent.cursor.ts) ? agent.cursor.ts : now;
+  const moveAge = Math.max(0, now - lastMoveTs);
+  const isRecentlyMoving = moveAge < 4500;
 
   ctx.save();
-  // Fading motion trail
-  if (trail.length > 1) {
-    for (let i = 1; i < trail.length; i++) {
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = (i / trail.length) * 0.55;
-      ctx.lineWidth = 1.5 + (i / trail.length) * 3;
+
+  // 1. Crisp tapered, time-fading smooth motion trail (world coordinates, screen-invariant stroke widths)
+  if (Array.isArray(trail) && trail.length > 1) {
+    const validPts = trail.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    const len = validPts.length;
+    if (len > 1) {
+      ctx.save();
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      ctx.lineTo(trail[i].x, trail[i].y);
-      ctx.stroke();
+      ctx.lineJoin = 'round';
+      const maxWidth = 5.2 * uiScale;
+      const minWidth = 0.8 * uiScale;
+
+      for (let i = 1; i < len; i++) {
+        const p0 = validPts[i - 1];
+        const p1 = validPts[i];
+        const segDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (segDist < 0.05) continue;
+
+        const t = i / (len - 1);
+        const ageAlpha = Number.isFinite(p1.ts)
+          ? Math.max(0, 1 - Math.max(0, now - p1.ts) / trailMaxAgeMs)
+          : 1;
+        if (ageAlpha <= 0.01) continue;
+
+        // Smooth midpoint curve segment for organic ribbon flow
+        const pPrev = i > 1 ? validPts[i - 2] : p0;
+        const m0x = (pPrev.x + p0.x) / 2;
+        const m0y = (pPrev.y + p0.y) / 2;
+        const m1x = (p0.x + p1.x) / 2;
+        const m1y = (p0.y + p1.y) / 2;
+        const endX = i === len - 1 ? p1.x : m1x;
+        const endY = i === len - 1 ? p1.y : m1y;
+
+        const alpha = Math.pow(t, 1.35) * ageAlpha * 0.62 * idleFade;
+        const w = minWidth + (maxWidth - minWidth) * Math.pow(t, 1.15);
+
+        // Soft outer glow streak
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.lineWidth = w * 2.1;
+        ctx.beginPath();
+        ctx.moveTo(m0x, m0y);
+        ctx.quadraticCurveTo(p0.x, p0.y, endX, endY);
+        ctx.stroke();
+
+        // Crisp tapered core ribbon
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(m0x, m0y);
+        ctx.quadraticCurveTo(p0.x, p0.y, endX, endY);
+        ctx.stroke();
+
+        // Fine bright center highlight near cursor head
+        if (t > 0.55) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = alpha * (t - 0.55) * 0.9;
+          ctx.lineWidth = Math.max(0.5 * uiScale, w * 0.28);
+          ctx.beginPath();
+          ctx.moveTo(m0x, m0y);
+          ctx.quadraticCurveTo(p0.x, p0.y, endX, endY);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
   }
 
-  // Glowing multiplayer cursor arrow
-  ctx.globalAlpha = 1;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 16;
+  // Transform into screen-invariant space anchored at the exact world hotspot (x, y)
+  ctx.translate(x, y);
+  ctx.scale(uiScale, uiScale);
+  ctx.globalAlpha = idleFade;
+
+  // 2. Subtle ambient glow halo & expanding active pulse ring at pointer tip
+  const haloR = isRecentlyMoving ? 19 : 14;
+  const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, haloR);
+  halo.addColorStop(0, color);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.globalAlpha = idleFade * (isRecentlyMoving ? 0.34 : 0.18);
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (pulseActive) {
+    const period = isRecentlyMoving ? 1350 : 2200;
+    const phase = (now % period) / period;
+    const ringR = 3 + phase * (isRecentlyMoving ? 16 : 11);
+    const ringAlpha = (1 - phase) * (isRecentlyMoving ? 0.55 : 0.28) * idleFade;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = ringAlpha;
+    ctx.lineWidth = isRecentlyMoving ? 1.8 : 1.3;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Sharp multiplayer vector arrow with crisp rim & elevation shadow
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.34)';
+  ctx.shadowBlur = 9;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 2.5;
   ctx.fillStyle = color;
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 1.9;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + 4, y + 19);
-  ctx.lineTo(x + 9.5, y + 12.5);
-  ctx.lineTo(x + 17.5, y + 11.5);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(3.2, 18.5);
+  ctx.lineTo(8.6, 12.6);
+  ctx.lineTo(16.8, 11.4);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
 
-  // Role name pill
-  ctx.font = '700 11.5px "Inter", system-ui, sans-serif';
-  const tw = ctx.measureText(agent.role).width;
-  const px = x + 16;
-  const py = y + 18;
+  // Tiny crisp hotspot pin at exact tip
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.globalAlpha = 0.92 * idleFade;
+  ctx.beginPath();
+  ctx.arc(1.2, 1.8, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 4. Readable Agent Name Badge with live pulsing dot
+  const roleLabel = String(agent.role || agent.name || agent.id || 'Agent');
+  const statusHint = agent.cursor.label ? ` · ${String(agent.cursor.label).slice(0, 18)}` : '';
+  const badgeText = roleLabel + statusHint;
+  ctx.font = '700 11.5px "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif';
+  const tw = ctx.measureText(badgeText).width;
+  const dotSpace = 12;
+  const padL = 9;
+  const padR = 10;
+  const bh = 22;
+  const bw = tw + dotSpace + padL + padR;
+  const px = 14;
+  const py = 16;
+
+  // Pill drop shadow + fill
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.62)' : 'rgba(15,23,42,0.24)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 3;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.roundRect(px, py, tw + 16, 22, 999);
+  ctx.roundRect(px, py, bw, bh, 999);
   ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
+  ctx.restore();
+
+  // Crisp pill rim border for separation over busy diagrams
+  ctx.save();
+  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.92)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.roundRect(px, py, bw, bh, 999);
+  ctx.stroke();
+  ctx.restore();
+
+  // Contrast-safe badge ink
+  const textInk = contrastInk(color, false);
+  const dotX = px + padL + 2.5;
+  const dotY = py + bh / 2;
+
+  // Live pulsing status dot inside badge
+  const dotPulse = pulseActive ? 0.55 + 0.45 * Math.sin((now / 280) + (roleLabel.length * 1.7)) : 1;
+  ctx.save();
+  ctx.fillStyle = textInk === '#ffffff' || textInk === '#f8fafc' ? '#ecfdf5' : '#065f46';
+  ctx.globalAlpha = idleFade * (0.28 + dotPulse * 0.25);
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 4.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = idleFade * (0.72 + dotPulse * 0.28);
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp role label text
+  ctx.fillStyle = textInk === '#111827' || textInk === '#0f172a' ? '#0f172a' : '#ffffff';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(agent.role, px + (tw + 16) / 2, py + 11.5);
+  ctx.fillText(badgeText, px + padL + dotSpace, py + bh / 2 + 0.4);
+
   ctx.restore();
 }
 

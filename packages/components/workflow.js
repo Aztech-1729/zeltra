@@ -103,8 +103,8 @@ export function updateTaskStatus(doc,args,{actor='agent'}={}){
 }
 
 
-// Portable plan handoff. Escape user-provided markup; status syntax is ours.
-const md=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/([\\\x60*_{}\[\]()#!|])/g,'\\$1').replace(/\r?\n/g,' ');
+// Portable plan handoff. Escape raw HTML tags and inline markdown delimiters without over-escaping prose.
+const md=value=>String(value??'').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/([\\`*\[\]])/g,'\\$1').replace(/\r?\n/g,' ');
 export function projectPlanMarkdown(plan){
   const lines=['# '+md(plan.title),'',md(plan.description),'','Progress: **'+plan.counts.done+'/'+plan.total+' ('+plan.percent+'%)**',plan.active?'Plan accepted.':'Plan pending review or repair.',''];
   const tasks=[...plan.phases.flatMap(p=>p.tasks),...(plan.unassigned||[])],names=new Map(tasks.map(t=>[t.id,t.title]));

@@ -64,14 +64,16 @@ function gridPath(s,t,boxes,range){
 
 const cache=new Map();
 export function routeOrthogonal(a,b,edge,nodeMap){
-  const ports=edgePorts(a,b,edge),start=anchor(a,ports.from),end=anchor(b,ports.to);
+  const ports=edgePorts(a,b,edge);
+  if(![a?.x,a?.y,a?.w,a?.h,b?.x,b?.y,b?.w,b?.h].every(Number.isFinite))return {points:[[0,0],[0,0]],clear:false,ports};
+  const start=anchor(a,ports.from),end=anchor(b,ports.to);
   const s=move(start,ports.from,16),t=move(end,ports.to,16);
   const minX=Math.min(s[0],t[0]),maxX=Math.max(s[0],t[0]),minY=Math.min(s[1],t[1]),maxY=Math.max(s[1],t[1]);
   // Limit candidates to nearby obstacles; retain all boxes intersecting the
   // corridor so we never claim a clear path when it crosses a nearby node.
   const margin=240,boxes=[];
   for(const n of nodeMap.values()){
-    if(n.kind==='frame'||n.kind==='freehand'||n.diff?.state==='deleted')continue;
+    if(!n||n.kind==='frame'||n.kind==='freehand'||n.diff?.state==='deleted'||![n.x,n.y,n.w,n.h].every(Number.isFinite))continue;
     const r=rect(n);
     if(r.r>=minX-margin&&r.l<=maxX+margin&&r.b>=minY-margin&&r.t<=maxY+margin)boxes.push(r);
   }
@@ -114,10 +116,12 @@ export function routeOrthogonal(a,b,edge,nodeMap){
   return result;
 }
 export function polylineGeometry(points){
+  if(!Array.isArray(points)||!points.length)return {startAngle:0,endAngle:0,lx:0,ly:-10};
+  if(points.length===1)return {startAngle:0,endAngle:0,lx:points[0][0],ly:points[0][1]-10};
   const start=points[0],next=points[1],end=points.at(-1),prev=points.at(-2);
   let longest=0,label=[(start[0]+end[0])/2,(start[1]+end[1])/2];
   for(let i=1;i<points.length;i++){const l=len(points[i-1],points[i]);if(l>longest){longest=l;label=[(points[i-1][0]+points[i][0])/2,(points[i-1][1]+points[i][1])/2];}}
   return {startAngle:Math.atan2(start[1]-next[1],start[0]-next[0]),endAngle:Math.atan2(end[1]-prev[1],end[0]-prev[0]),lx:label[0],ly:label[1]-10};
 }
-export function orthogonalSVGPath(points){return points.map(([x,y],i)=>i===0?'M '+x+' '+y:points[i-1][1]===y?'H '+x:'V '+y).join(' ');}
+export function orthogonalSVGPath(points){return points.map(([x,y],i)=>i===0?'M '+x+' '+y:points[i-1][1]===y?'H '+x:points[i-1][0]===x?'V '+y:'L '+x+' '+y).join(' ');}
 export function portVector(port){return DIR[port]||[1,0];}

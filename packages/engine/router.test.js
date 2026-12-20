@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocument} from '../schema/index.js';
-import {getEdgeGeometry,hitTestEdge,exportToSVG,orthogonalSVGPath} from './index.js';
+import {getEdgeGeometry,hitTestEdge,exportToSVG,orthogonalSVGPath,polylineGeometry,routeOrthogonal} from './index.js';
+import {contrastInk,estimateWidth,textBox} from './typography.js';
 const doc=createDocument({nodes:[{id:'a',x:0,y:0,w:100,h:80},{id:'b',x:400,y:0,w:100,h:80},{id:'obstacle',x:200,y:-20,w:80,h:120}],edges:[{id:'e',from:'a',to:'b',routing:'elbow',fromPort:'east',toPort:'west'}]});
 const map=()=>new Map(doc.nodes.map(n=>[n.id,n]));
 test('orthogonal route detours around a card and shares SVG and hit-test geometry',()=>{
@@ -21,4 +22,16 @@ test('mixed port orientations point outward and invalidate cache after moving no
   assert.notDeepEqual(g.points,h.points);
   const curved=getEdgeGeometry({...edge,routing:'curved'},map());
   assert.ok(curved.cy1>curved.y1&&curved.cy2<curved.y2);
+});
+test('router and typography guard degenerate coordinates and translucent fills',()=>{
+  assert.doesNotThrow(()=>polylineGeometry([]));
+  assert.equal(polylineGeometry([[10,20]]).lx,10);
+  const bad=routeOrthogonal({id:'a',x:NaN,y:0,w:10,h:10},{id:'b',x:100,y:0,w:10,h:10},{},new Map());
+  assert.equal(bad.clear,false);
+  assert.equal(orthogonalSVGPath([[0,0],[10,20]]),'M 0 0 L 10 20');
+  assert.equal(estimateWidth(null,14),0);
+  assert.ok(textBox({kind:'diamond',x:0,y:0,w:-10,h:0}).w>0);
+  assert.equal(contrastInk('#0f172a80',true),'#ffffff');
+  assert.equal(contrastInk('rgba(255, 255, 255, 0.9)',true),'#111827');
+  assert.equal(contrastInk('rgba(15.5, 23.2, 42.1, 0.95)',false),'#ffffff');
 });

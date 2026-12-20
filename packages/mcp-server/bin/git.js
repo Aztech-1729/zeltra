@@ -6,9 +6,18 @@ import { execFileSync } from 'node:child_process';
 
 const BOARD='.zeltra/board.zeltra.json';
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+function renameWithRetrySync(tmp,file,attempts=5){
+  for(let i=0;i<attempts;i++){
+    try{fs.renameSync(tmp,file);return;}
+    catch(err){
+      if(i===attempts-1||!['EPERM','EBUSY','EACCES'].includes(err.code))throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15*(i+1));
+    }
+  }
+}
 function atomic(file,content){
   const tmp=file+'.'+crypto.randomUUID()+'.tmp';
-  try{fs.writeFileSync(tmp,content,{flag:'wx',mode:0o600});fs.renameSync(tmp,file);}
+  try{fs.writeFileSync(tmp,content,{flag:'wx',mode:0o600,flush:true});renameWithRetrySync(tmp,file);}
   finally{try{fs.unlinkSync(tmp);}catch{}}
 }
 function git(cwd,args){
@@ -30,7 +39,7 @@ export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,
     const [base,ours,theirs]=rest;
     const result=mergeBoards(read(base),read(ours),read(theirs));
     if(!result.ok){console.error(JSON.stringify(result.conflicts,null,2));return 1;}
-    atomic(ours,JSON.stringify(result.document,null,2)+'\n');return 0;
+    atomic(ours,JSON.stringify(validate(result.document,validateDocument),null,2)+'\n');return 0;
   }
   const root=git(cwd,['rev-parse','--show-toplevel']);
   const file=boardPath(root);
@@ -52,7 +61,7 @@ export async function runGitCommand(args,{validateDocument,mergeBoards,getBoard,
       if(rest.length)throw Error('Usage: --git sync-architecture');
       const result=await syncArchitecture(root);console.log(JSON.stringify(result,null,2));
     }else{
-      const seconds=Number(rest[0]||10);
+      const seconds=rest.length?Number(rest[0]):10;
       if(rest.length>1||!Number.isFinite(seconds)||seconds<5||seconds>300)throw Error('Usage: --git watch-architecture [5–300 seconds]');
       console.log('Watching tracked repository structure. Ctrl+C stops. Review changes in Zeltra; no auto-approval.');
       let last='';

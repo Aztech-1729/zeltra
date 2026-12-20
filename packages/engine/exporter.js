@@ -1,18 +1,20 @@
-import {fitText,textBox,contrastInk} from './typography.js';
+import {fitText,textBox,contrastInk,estimateWidth} from './typography.js';
 import {presentationSVG,isPresentation} from './presentation.js';
 import {orthogonalSVGPath} from './router.js';
 import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
-import { getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
+import { adaptFillForDark, adaptStrokeForDark, getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
 
 export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = true, showDiff=true } = {}) {
-  if(!showDiff)doc={...doc,nodes:doc.nodes.filter(n=>n.diff?.state!=='deleted'),edges:doc.edges.filter(e=>e.diff?.state!=='deleted'&&doc.nodes.some(n=>n.id===e.from&&n.diff?.state!=='deleted')&&doc.nodes.some(n=>n.id===e.to&&n.diff?.state!=='deleted'))};
+  const safeNodes=doc?.nodes||[],safeEdges=doc?.edges||[];
+  if(!showDiff){const nodes=safeNodes.filter(n=>n.diff?.state!=='deleted'),ids=new Set(nodes.map(n=>n.id));doc={...doc,nodes,edges:safeEdges.filter(e=>e.diff?.state!=='deleted'&&ids.has(e.from)&&ids.has(e.to))};}
   const b = getDocumentBounds(doc, 64);
+  const bw = Math.max(1, b.w), bh = Math.max(1, b.h);
   const canvas = document.createElement('canvas');
   // Bound raster memory; large boards remain exportable as vector SVG.
-  scale=Math.min(scale,16384/b.w,16384/b.h,Math.sqrt(64000000/(b.w*b.h)));
-  canvas.width = Math.max(1,Math.ceil(b.w * scale));
-  canvas.height = Math.max(1,Math.ceil(b.h * scale));
+  scale=Math.min(scale,16384/bw,16384/bh,Math.sqrt(64000000/(bw*bh)));
+  canvas.width = Math.max(1,Math.ceil(bw * scale));
+  canvas.height = Math.max(1,Math.ceil(bh * scale));
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
@@ -39,6 +41,7 @@ function esc(s) {
 }
 
 function arrowPath(x, y, angle, head = 12) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) return '';
   return [angle - 0.45, angle + 0.45]
     .map((t) => `M ${x} ${y} L ${x - head * Math.cos(t)} ${y - head * Math.sin(t)}`)
     .join(' ');
@@ -51,10 +54,11 @@ export function exportAssetNotices(doc){
   return 'Zeltra component asset credits\nThird-party artwork and brand marks retain their upstream license and trademark terms.\n'+[...seen.values()].sort().join('\n')+'\n';
 }
 export function exportToSVG(doc, { isDark = true, withBackground = true, showDiff=true } = {}) {
-  if(!showDiff){const nodes=doc.nodes.filter(n=>n.diff?.state!=='deleted').map(n=>({...n,diff:{state:'committed'}})),ids=new Set(nodes.map(n=>n.id));doc={...doc,nodes,edges:doc.edges.filter(e=>e.diff?.state!=='deleted'&&ids.has(e.from)&&ids.has(e.to)).map(e=>({...e,diff:{state:'committed'}}))};}
+  const rawNodes=doc?.nodes||[],rawEdges=doc?.edges||[];
+  if(!showDiff){const nodes=rawNodes.filter(n=>n.diff?.state!=='deleted').map(n=>({...n,diff:{state:'committed'}})),ids=new Set(nodes.map(n=>n.id));doc={...doc,nodes,edges:rawEdges.filter(e=>e.diff?.state!=='deleted'&&ids.has(e.from)&&ids.has(e.to)).map(e=>({...e,diff:{state:'committed'}}))};}
   const b = getDocumentBounds(doc, 64);
-  const docNodes = doc.nodes || [];
-  const docEdges = doc.edges || [];
+  const docNodes = doc?.nodes || [];
+  const docEdges = doc?.edges || [];
   const nodes = new Map(docNodes.map((n) => [n.id, n]));
   const palette = { added: '#10b981', modified: '#f59e0b', deleted: '#ef4444' };
   const stroke = (item) => esc(palette[item.diff?.state] || resolveInk(item.style?.stroke, isDark));
@@ -80,29 +84,52 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
 
     const ink = stroke(e);
     const sw = esc(e.style?.strokeWidth ?? 2);
+    const labelColor = esc(palette[e.diff?.state] || (isDark ? '#cbd5e1' : '#334155'));
+    const pillFill = isDark ? '#0c1220' : '#fafaf9';
+    const pillOpacity = isDark ? '0.88' : '0.9';
+    const labelEl = e.label
+      ? (() => {
+          const pw = Math.max(20, Math.ceil(estimateWidth(e.label, 13, 600)) + 10);
+          return `<rect x="${lx - pw / 2}" y="${ly - 9}" width="${pw}" height="18" rx="6" fill="${pillFill}" fill-opacity="${pillOpacity}"/>` +
+            `<text x="${lx}" y="${ly}" fill="${labelColor}" font-size="13" font-family="system-ui, sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>`;
+        })()
+      : '';
     return (
       `<g fill="none" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">` +
       `<path d="${route}"${dash(e)}/>${arrowEl}</g>` +
-      (e.label
-        ? `<text x="${lx}" y="${ly}" fill="${ink}" font-size="13" text-anchor="middle">${esc(e.label)}</text>`
-        : '')
+      labelEl
     );
   });
 
   function nodeSVG(n) {
     if(isPresentation(n))return presentationSVG(n,{isDark,showDiff});
-    if(n.component){const card=componentCardSVG(n,{isDark});if(card)return card;}
+    if(n.component){
+      const st=n.style||{};
+      const adapted=isDark?{...n,style:{...st,fill:adaptFillForDark(st.fill||'#edf2ff',n.kind),stroke:adaptStrokeForDark(st.stroke||'#64748b')}}:n;
+      const card=componentCardSVG(adapted,{isDark});
+      if(card)return card;
+    }
     const { x, y, w, h } = n;
     const cx = x + w / 2;
     const cy = y + h / 2;
     const st = n.style || {};
-    const ink = stroke(n);
-    const fill = esc(st.fill === 'transparent' ? 'none' : st.fill || 'none');
+    const rawFill = st.fill === 'transparent' || !st.fill ? (n.kind === 'sticky' ? '#fef08a' : 'transparent') : st.fill;
+    const resolvedFill = rawFill === 'transparent' ? 'transparent' : (isDark && n.kind !== 'sticky' ? adaptFillForDark(rawFill, n.kind) : rawFill);
+    const hasFill = resolvedFill !== 'transparent' && resolvedFill !== 'none';
+    const rawStroke = palette[n.diff?.state] || resolveInk(st.stroke, isDark);
+    const ink = esc(palette[n.diff?.state] || (isDark && n.kind !== 'sticky' && n.kind !== 'frame' ? adaptStrokeForDark(st.stroke || '#0f172a') : rawStroke));
+    const fill = esc(resolvedFill === 'transparent' ? 'none' : resolvedFill);
     const sw = st.strokeWidth ?? 2;
     const attrs = ` fill="${fill}" stroke="${ink}" stroke-width="${esc(sw)}"${dash(n)}`;
     let shape = '';
 
     switch (n.kind) {
+      case 'frame': {
+        const frameFill = hasFill ? fill : 'rgba(99,102,241,0.05)';
+        const frameStroke = esc(palette[n.diff?.state] || (isDark ? 'rgba(129,140,248,0.45)' : rawStroke));
+        shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${frameFill}" stroke="${frameStroke}" stroke-width="1.6" stroke-dasharray="8 6"/>`;
+        break;
+      }
       case 'ellipse':
         shape = `<ellipse cx="${cx}" cy="${cy}" rx="${w / 2}" ry="${h / 2}"${attrs}/>`;
         break;
@@ -148,19 +175,25 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
 
     const box=textBox(n),rawAlign=st.textAlign,align=n.kind==='frame'?'left':rawAlign||(n.kind==='text'?'left':'center');
     const anchor=align==='left'?'start':align==='right'?'end':'middle',tx=align==='left'?box.x:align==='right'?box.x+box.w:box.x+box.w/2;
-    const labelInk=fill!=='none'&&n.kind!=='text'?contrastInk(st.fill,isDark):ink;
+    const labelInk=n.kind==='frame'
+      ?(hasFill?contrastInk(resolvedFill,isDark):(isDark?'#a5b4fc':ink))
+      :(hasFill&&n.kind!=='text'?contrastInk(resolvedFill,isDark):ink);
     let labels='';
     if(n.kind!=='freehand'&&n.kind!=='image'&&n.label){
-      const fitted=fitText(n.kind==='frame'?String(n.label).toUpperCase():n.label,{width:box.w,height:box.h,size:st.fontSize||18,weight:st.fontStyle==='hand'?600:500,lineHeight:1.18});
-      const top=box.top?box.y:box.y+(box.h-fitted.lines.length*fitted.lh)/2;
-      labels=fitted.lines.map((line,i)=>'<text x="'+tx+'" y="'+(top+(i+.5)*fitted.lh)+'" fill="'+labelInk+'" font-size="'+fitted.size+'" font-family="'+esc(getFontFamily(st.fontStyle))+'" text-anchor="'+anchor+'" dominant-baseline="central">'+esc(line)+'</text>').join('');
+      const labelSize=n.kind==='frame'?12:(st.fontSize||18);
+      const labelWeight=n.kind==='frame'?700:(st.fontStyle==='hand'?600:500);
+      const labelFamily=n.kind==='frame'?'system-ui, sans-serif':esc(getFontFamily(st.fontStyle));
+      const fitted=fitText(n.kind==='frame'?String(n.label).toUpperCase():n.label,{width:box.w,height:box.h,size:labelSize,weight:labelWeight,lineHeight:1.18});
+      const top=n.kind==='frame'?y+10:(box.top?box.y:box.y+(box.h-fitted.lines.length*fitted.lh)/2);
+      labels=fitted.lines.map((line,i)=>'<text x="'+tx+'" y="'+(top+(i+.5)*fitted.lh)+'" fill="'+labelInk+'" font-size="'+fitted.size+'" font-weight="'+labelWeight+'" font-family="'+labelFamily+'" text-anchor="'+anchor+'" dominant-baseline="central">'+esc(line)+'</text>').join('');
     }
 
     const strike =
       n.diff?.state === 'deleted' && n.kind !== 'freehand'
         ? `<path d="M ${x + 6} ${y + h - 6} L ${x + w - 6} ${y + 6}" stroke="#ef4444" stroke-width="3.5"/>`
         : '';
-    return `<g opacity="${esc((st.opacity ?? 100) / 100 * (n.diff?.state === 'deleted' ? 0.68 : 1))}">${shape}${labels}${strike}</g>`;
+    const op = Number.isFinite(Number(st.opacity)) ? Math.max(0, Math.min(100, Number(st.opacity))) / 100 : 1;
+    return `<g opacity="${esc(op * (n.diff?.state === 'deleted' ? 0.68 : 1))}">${shape}${labels}${strike}</g>`;
   }
 
   const bg = withBackground

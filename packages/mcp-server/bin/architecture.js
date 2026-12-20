@@ -7,7 +7,7 @@ const id=(prefix,s)=>prefix+'_'+crypto.createHash('sha256').update(s).digest('he
 const seed=s=>parseInt(crypto.createHash('sha256').update(s).digest('hex').slice(0,7),16);
 const ignored=/^(?:node_modules|vendor|dist|build|coverage|\.git|\.zeltra|\.github)(?:\/|$)/;
 export function repositoryArchitecture(root,{createDocument,createNode,createEdge}){
-  const tracked=execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024}).split('\0').filter(f=>f&&!ignored.test(f)).sort().slice(0,15000);
+  const tracked=execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024,windowsHide:true,stdio:['ignore','pipe','pipe']}).split('\0').filter(f=>f&&!ignored.test(f)).sort().slice(0,15000);
   const files=new Set(tracked), group=f=>f.includes('/')?f.split('/')[0]:'(root)';
   const groups=new Map();
   for(const f of tracked){const g=group(f);groups.set(g,(groups.get(g)||0)+1);}
@@ -23,10 +23,12 @@ export function repositoryArchitecture(root,{createDocument,createNode,createEdg
     }catch{continue;}
     scanned++;
     let src;try{src=fs.readFileSync(full,'utf8');}catch{continue;}
+    if(src.includes('\0'))continue;
     const imports=src.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"](\.[^'"\r\n]+)['"]/g);
     for(const m of imports){
       const target=path.posix.normalize(path.posix.join(path.posix.dirname(f),m[1]));
-      const candidates=[target,...['.js','.ts','.tsx','.jsx','.mjs','.cjs','/index.js','/index.ts'].map(e=>target+e)];
+      const tsRewrite=/\.m?js$/.test(target)?[target.replace(/\.mjs$/,'.mts'),target.replace(/\.js$/,'.ts'),target.replace(/\.js$/,'.tsx')]:[];
+      const candidates=[target,...['.js','.ts','.tsx','.jsx','.mjs','.cjs','.mts','.cts','/index.js','/index.ts','/index.tsx','/index.jsx'].map(e=>target+e),...tsRewrite];
       const found=candidates.find(p=>files.has(p));if(!found)continue;
       const a=group(f),b=group(found);if(a===b||!kept.has(b))continue;
       const key=JSON.stringify([a,b]);links.set(key,(links.get(key)||0)+1);
@@ -50,7 +52,7 @@ export function buildArchitectureProposal(board,source,root,styleNode){
   const newIds=new Set(newNodes.map(n=>n.id)),newEdgeIds=new Set(newEdges.map(e=>e.id)),removed=ownedNodes.filter(n=>!newIds.has(n.id)).map(n=>n.id),removing=new Set(removed);
   if(board.edges.some(e=>!e.id.startsWith(prefix)&&(removing.has(e.from)||removing.has(e.to))))throw Error('A removed architecture node has a manual connector; review that connector first');
   const addNodes=[],editNodes=[],addEdges=[],editEdges=[],deleteEdgeIds=ownedEdges.filter(e=>!newEdgeIds.has(e.id)).map(e=>e.id);
-  const right=board.nodes.reduce((m,n)=>Math.max(m,n.x+n.w),-160)+160;
+  const right=board.nodes.reduce((m,n)=>Number.isFinite(n.x+n.w)?Math.max(m,n.x+n.w):m,-160)+160;
   const prepared=newNodes.filter(n=>!oldNodes.has(n.id)).map(n=>styleNode?styleNode({...n,component:undefined,role:'service'},{theme:'auto'}):n);
   const strideX=Math.max(360,...prepared.map(n=>n.w+80)),strideY=Math.max(180,...prepared.map(n=>n.h+70));
   prepared.forEach((n,i)=>addNodes.push({...n,component:null,x:right+(i%4)*strideX,y:Math.floor(i/4)*strideY}));

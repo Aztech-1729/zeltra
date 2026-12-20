@@ -50,7 +50,7 @@ export function professionalNode(input,{design='professional',theme='auto',polis
   }else{
     // Preserve the actual diamond/ellipse/cylinder geometry and choose a safe,
     // professional sans-serif size. The user can still edit shape and style.
-    style.fill=existingStyle.fill&&existingStyle.fill!=='transparent'?existingStyle.fill:'#f1f5f9';
+    style.fill=existingStyle.fill&&existingStyle.fill!=='transparent'?existingStyle.fill:(theme==='dark'?'#182437':'#f1f5f9');
     style.stroke=accent(requestedAccent||existingStyle.accent,fallback);
     n.style=style;
     n.w=Math.max(n.kind==='diamond'?280:240,Number(n.w)||0);n.h=Math.max(n.kind==='diamond'?150:110,Number(n.h)||0);
@@ -85,7 +85,7 @@ function score(nodes,edges){
 }
 export function professionalLayout(nodes,edges,{direction='auto',origin={x:0,y:0}}={}){
   if(!['auto','LR','TB'].includes(direction))throw Error('Invalid layout direction');
-  if(!Number.isFinite(origin.x)||!Number.isFinite(origin.y))throw Error('Invalid diagram origin');
+  if(!origin||typeof origin!=='object'||!Number.isFinite(origin.x)||!Number.isFinite(origin.y))throw Error('Invalid diagram origin');
   if(!nodes.length)return {nodes:[],direction:'LR',candidates:[]};
   const dag=acyclicEdges(nodes,edges),dirs=direction==='auto'?['LR','TB']:[direction],candidates=[];
   for(const d of dirs)for(const gap of [100,150])for(const refineOrder of [false,true]){

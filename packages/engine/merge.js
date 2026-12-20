@@ -37,7 +37,7 @@ export function mergeBoards(base,local,remote) {
     if(plain(b)&&plain(l)&&plain(r)){
       const entries=[];
       for(const k of [...new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])].sort()){
-        const v=value(b[k],l[k],r[k],p+'.'+k);
+        const v=value(Object.hasOwn(b,k)?b[k]:undefined,Object.hasOwn(l,k)?l[k]:undefined,Object.hasOwn(r,k)?r[k]:undefined,p+'.'+k);
         if(v!==undefined)entries.push([k,v]);
       }
       return Object.fromEntries(entries);

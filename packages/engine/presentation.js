@@ -7,6 +7,7 @@ import {componentSVG,validateComponent} from '../schema/vector.js';
 export const ACCENTS=Object.freeze({blue:'#2878d8',violet:'#7058d8',teal:'#0d9488',green:'#17835c',amber:'#ac760f',slate:'#64748b',rose:'#be4969'});
 const validAccent=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function clipId(s){let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return 'zcp-'+h.toString(16);}
 export function isPresentation(n){return ['card','heading','note','badge'].includes(n?.style?.presentation)&&['rectangle','text','sticky'].includes(n.kind);}
 export function cardCopy(n){
   const [title='',...rest]=String(n.label??'').split('\n');
@@ -71,10 +72,21 @@ export function renderPresentation(ctx,n,{isDark=false}={}){
 export function presentationSVG(n,{isDark=false,showDiff=true}={}){
   if(!isPresentation(n))return '';
   const g=presentationGeometry(n),p=presentationPalette(n,isDark),{x,y,w,h}=n;
-  let out='<g data-zeltra-presentation="'+esc(n.style.presentation)+'" opacity="'+((n.style.opacity??100)/100*(showDiff&&n.diff?.state==='deleted'?.68:1))+'">';
-  if(!g.heading){out+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+g.radius+'" fill="'+(g.note?p.note:p.fill)+'" stroke="'+p.border+'" stroke-width="1.25"/>';if(g.stripe)out+='<rect x="'+x+'" y="'+y+'" width="'+g.stripe+'" height="'+h+'" rx="3" fill="'+p.accent+'"/>';}
+  const baseOpacity=Number.isFinite(Number(n.style?.opacity))?Math.max(0,Math.min(100,Number(n.style.opacity)))/100:1;
+  let out='<g data-zeltra-presentation="'+esc(n.style.presentation)+'" opacity="'+(baseOpacity*(showDiff&&n.diff?.state==='deleted'?.68:1))+'">';
+  const cid=!g.heading?clipId(String(n.id??'')+':'+x+':'+y+':'+w+':'+h+':'+g.radius):'';
+  if(!g.heading){
+    out+='<defs><clipPath id="'+cid+'"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+g.radius+'" ry="'+g.radius+'"/></clipPath></defs>';
+    out+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+g.radius+'" ry="'+g.radius+'" fill="'+(g.note?p.note:p.fill)+'"/>';
+    out+='<g clip-path="url(#'+cid+')">';
+    if(g.stripe)out+='<rect x="'+x+'" y="'+y+'" width="'+g.stripe+'" height="'+h+'" fill="'+p.accent+'"/>';
+  }
   if(g.icon){const i=g.icon;out+='<rect x="'+i.x+'" y="'+i.y+'" width="'+i.w+'" height="'+i.h+'" rx="'+Math.min(10,i.w*.2)+'" fill="'+p.iconBg+'"/>'+componentSVG(n.component,{x:i.x+7,y:i.y+7,w:Math.max(1,i.w-14),h:Math.max(1,i.h-14)});}
   for(const r of g.runs){const color=r.role==='title'?p.ink:r.role==='eyebrow'?p.eyebrow:p.muted;out+='<text x="'+r.x+'" y="'+r.y+'" fill="'+color+'" font-size="'+r.size+'" font-family="system-ui, sans-serif" font-weight="'+r.weight+'" dominant-baseline="central" text-anchor="start">'+esc(r.text)+'</text>';}
+  if(!g.heading){
+    out+='</g>';
+    out+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+g.radius+'" ry="'+g.radius+'" fill="none" stroke="'+p.border+'" stroke-width="1.25"/>';
+  }
   if(showDiff&&n.diff?.state&&n.diff.state!=='committed'){const color={added:'#10b981',modified:'#d97706',deleted:'#ef4444'}[n.diff.state];out+='<rect x="'+(x-4)+'" y="'+(y-4)+'" width="'+(w+8)+'" height="'+(h+8)+'" rx="12" fill="none" stroke="'+color+'" stroke-dasharray="6 4"/>';if(n.diff.state==='deleted')out+='<path d="M '+x+' '+(y+h)+' L '+(x+w)+' '+y+'" stroke="'+color+'" stroke-width="3"/>';}
   return out+'</g>';
 }
