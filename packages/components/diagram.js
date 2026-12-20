@@ -1,0 +1,55 @@
+// High-level graph compilation. Existing boards stay intact; agent-generated
+// graph edits pass through the ordinary proposal/review transaction.
+import {createNode,createEdge,generateId,validateDocument} from '../schema/index.js';
+import {CORE,exactComponent,resolveEntry,nodeFromComponent} from './catalog.js';
+import {layoutGraph,inspectDiagram} from './layout.js';
+import {TEMPLATES} from './templates.js';
+const local={resolve:(q,c)=>resolveEntry(CORE,q,c),exact:(q,c)=>exactComponent(CORE,q,c),get:id=>CORE.find(c=>c.id===id)};
+export function materializeNode(n,registry=local,{infer=true}={}){
+  if(!n||typeof n!=='object'||Array.isArray(n))throw Error('Invalid diagram node');
+  const {component,category,...partial}=n;
+  if(component===null)return {...partial,component:null};
+  if(component!==undefined&&typeof component!=='string')throw Error('Agent component must be a catalog ID or name');
+  let found=component?registry.resolve(component,category):null;
+  if(component&&(!found?.entry))throw Error('Unknown or ambiguous component: '+component+'; use search_components');
+  if(!component&&infer&&typeof n.label==='string'){
+    const name=n.label.trim().split(/\s*(?:\n|\(| — | – )/)[0];
+    found=registry.exact(name,category);
+  }
+  if(found?.entry)return nodeFromComponent(found.entry,{...partial,...(found.match==='generic'?{label:partial.label||component}:{} )});
+  return partial;
+}
+export function compileDiagram(spec,{registry=local,existing={nodes:[],edges:[]},prefix=''}={}){
+  if(!spec||typeof spec!=='object')throw Error('Expected diagram spec');
+  if(spec.template){const t=TEMPLATES.find(x=>x.id===spec.template);if(!t)throw Error('Unknown template: '+spec.template);spec={...t,...spec,nodes:t.nodes,edges:t.edges};prefix=prefix||generateId('template')+'_';}
+  if(!Array.isArray(spec.nodes)||!Array.isArray(spec.edges)||!spec.nodes.length||spec.nodes.length>400||spec.edges.length>1600)throw Error('Diagram requires 1–400 nodes and at most 1600 edges');
+  const ids=new Set([...existing.nodes,...existing.edges].map(n=>n.id)),known=new Set(existing.nodes.map(n=>n.id)),mapping=new Map(),nodes=[],warnings=[];
+  for(const n of spec.nodes){
+    if(!n||typeof n.id!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/.test(n.id)||mapping.has(n.id))throw Error('Duplicate or invalid diagram node ID');
+    const id=prefix+n.id;if(ids.has(id))throw Error('ID already on board: '+id);
+    const input=materializeNode({...n,id},registry);
+    if(n.component&&!input.component)warnings.push('Generic component: '+n.id);
+    const node=createNode(input);if(!node.component&&n.component)throw Error('Cannot resolve '+n.component);
+    nodes.push(node);ids.add(id);known.add(id);mapping.set(n.id,id);
+  }
+  const edges=spec.edges.map(e=>{
+    if(!e||typeof e.from!=='string'||typeof e.to!=='string')throw Error('Invalid diagram edge');
+    const from=mapping.get(e.from)||e.from,to=mapping.get(e.to)||e.to;
+    if(!known.has(from)||!known.has(to))throw Error('Dangling edge: '+e.from+' -> '+e.to);
+    const id=e.id?prefix+e.id:generateId('edge');if(ids.has(id))throw Error('Duplicate edge ID: '+id);ids.add(id);
+    return createEdge({...e,id,from,to,routing:e.routing||'elbow'});
+  });
+  if(spec.layout==='manual'){
+    if(spec.nodes.some(n=>![n.x,n.y].every(Number.isFinite)))throw Error('Manual layout requires x/y for every node');
+  }else{
+    const maxX=existing.nodes.length?Math.max(...existing.nodes.map(n=>n.x+n.w))+160:0;
+    const origin=spec.origin||{x:maxX,y:0};
+    const positions=new Map(layoutGraph(nodes,edges,{direction:spec.direction||'LR',origin}).map(p=>[p.id,p]));
+    for(const n of nodes)Object.assign(n,positions.get(n.id));
+    // In automatic mode explicit origins may not cover existing content.
+    const inspect=inspectDiagram([...existing.nodes,...nodes],[...existing.edges,...edges]);
+    const newIds=new Set(nodes.map(n=>n.id));if(inspect.issues.some(i=>i.type==='overlap'&&i.nodes?.some(id=>newIds.has(id))))warnings.push('Some nodes overlap existing content; use a different origin or auto_layout.');
+  }
+  const check=validateDocument({nodes:[...existing.nodes,...nodes],edges:[...existing.edges,...edges]});if(!check.ok)throw Error(check.errors.slice(0,3).join('; '));
+  return {nodes,edges,warnings};
+}
