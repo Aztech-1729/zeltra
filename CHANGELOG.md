@@ -2,6 +2,18 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.3.1] — 2026-12-20
+
+### Added & Hardened (PR #9 + Studio Sync Polish)
+- **Reviewable connector edits & deletes**: MCP edits and deletions on edges use human review, JSON-safe rollback, and replay.
+- **Obstacle-aware orthogonal routing (`packages/engine/router.js`)**: Shared Canvas, SVG, and hit-test geometry with mixed-port orientation handling.
+- **Browser-authorized in-app pack installer (`pack-jobs.js`)**: Progress, logs, cancel, content-addressed payloads, and atomic pack index updates (native MCP clients cannot start downloads).
+- **Contextual `Smart suggestions`**: Local heuristic suggestions (`suggest_components(nodeId)`) synced on canvas selection with accessible element picker and reviewable insertion.
+- **Bridge protocol v4 & `--version` CLI**: Rejects outdated v3 bridge owners; browser badge follows package version.
+- **Dynamic Studio board status pill**: Fixed the static `OFFLINE` badge next to `Local workspace` — now displays `LOCAL LIVE`, `CONFLICT`, or `OFFLINE` in real time.
+- **VS Code Extension (`zeltra-local-0.3.1.vsix`)**: Attached to the `v0.3.1` release.
+- **Verification**: `43/43` unit/integration tests, `5/5` Playwright Chromium E2E tests, `7/7` CI checks.
+
 ## [0.3.0] — 2026-12-20
 
 ### Added — Zeltra Studio & Universal Component Engine (PR #7)
