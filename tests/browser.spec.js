@@ -49,6 +49,8 @@ test('browser and MCP synchronize; agent cannot approve its own change',async({b
   try{
     const p=await c1.newPage(),q=await c2.newPage();
     const errors=[];p.on('pageerror',e=>errors.push(e.message));q.on('pageerror',e=>errors.push(e.message));
+    p.on('console',m=>{if(m.type()==='error')console.error('browser:',m.text());});
+    p.on('response',r=>{if(r.status()>=400)console.error('HTTP',r.status(),r.url());});
     await p.goto(url);await q.goto(url);await live(p);await live(q);
     await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'browser-test',title:'Browser test',nodes:[],edges:[],history:[],spatialPrompts:[]}));
     await expect.poll(async()=>(await read()).boardId).toBe('browser-test');
@@ -163,4 +165,41 @@ test('Auto-Accept requires confirmation on pending deletions, supports Undo, and
     await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='direct_ai')?.diff?.state)).toBe('committed');
     expect(errors).toEqual([]);
   }finally{await ctx.close();}
+});
+
+
+test('studio library renders real icons, inserts editable components, and MCP proposes a branded diagram',async({browser},testInfo)=>{
+  test.setTimeout(60000);
+  const c=await browser.newContext({viewport:{width:1440,height:900}});
+  try{
+    const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+    await p.goto(url);await live(p);
+    await p.evaluate(()=>window.ZeltraAI.setBoard({schemaVersion:'1.0',boardId:'studio-test',title:'Zeltra Studio',nodes:[],edges:[],history:[],spatialPrompts:[]}));
+    await expect.poll(async()=>(await read()).boardId).toBe('studio-test');
+    if(!await p.locator('#component-library').isVisible())await p.locator('[data-studio-view="components"]').click();
+    await p.locator('#component-query').fill('mongodb');
+    const tile=p.locator('[data-component-id="core:mongodb"]');
+    await expect(tile).toBeVisible();
+    await expect.poll(()=>tile.locator('img').evaluate(i=>i.naturalWidth)).toBeGreaterThan(0);
+    await tile.click();
+    await expect.poll(async()=>(await read()).nodes.some(n=>n.component?.id==='core:mongodb')).toBe(true);
+    const svg=await p.evaluate(()=>window.ZeltraAI.exportSVG());
+    expect(svg).toContain('MongoDB');expect(svg).toContain('viewBox=');
+    const r=await tool('propose_diagram',{nodes:[{id:'studio_api',component:'FastAPI'},{id:'studio_cache',component:'Redis'},{id:'studio_db',component:'PostgreSQL'}],edges:[{from:'studio_api',to:'studio_cache',label:'cache'},{from:'studio_api',to:'studio_db',label:'SQL'}],layout:'automatic',reason:'Test semantic graph'});
+    expect(r.status).toBe(200);
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='studio_db')?.component?.id).toBe('core:postgresql');
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='studio_db')?.diff?.state)).toBe('added');
+    expect((await tool('resolve_diff',{all:true,decision:'accept'})).status).toBe(403);
+    await p.locator('#btn-accept-all').click();
+    await expect.poll(async()=>(await read()).nodes.find(n=>n.id==='studio_db')?.diff?.state).toBe('committed');
+    await p.locator('[data-library-tab="templates"]').click();
+    await expect(p.locator('[data-template-id="microservices"]')).toBeVisible();
+    await p.locator('[data-template-id="microservices"]').click();
+    await expect.poll(async()=>(await read()).nodes.length).toBe(11);
+    await p.locator('[data-library-tab="components"]').click();
+    await p.locator('#component-query').fill('kubernetes');
+    await expect(p.locator('[data-component-id="core:kubernetes"]')).toBeVisible();
+    await p.screenshot({path:testInfo.outputPath('zeltra-studio.png')});
+    expect(errors).toEqual([]);
+  }finally{await c.close();}
 });

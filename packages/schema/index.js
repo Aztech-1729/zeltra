@@ -1,6 +1,8 @@
 // @zeltra/schema — Zero-dependency .zeltra.json schema, factories, and validator
 // Shared cleanly between browser (@zeltra/web), engine (@zeltra/engine), and MCP server (@zeltra/mcp-server).
 
+import { componentSnapshot, validateComponent } from './vector.js';
+
 export const SCHEMA_VERSION = '1.0';
 
 export const NODE_KINDS = Object.freeze([
@@ -59,6 +61,7 @@ export function createNode(partial = {}) {
     w: Number.isFinite(partial.w) ? partial.w : defaults.w,
     h: Number.isFinite(partial.h) ? partial.h : defaults.h,
     label: partial.label ?? '',
+    component: partial.component == null ? undefined : componentSnapshot(partial.component),
     src: typeof partial.src === 'string' ? partial.src : undefined,
     locked: partial.locked === true ? true : undefined,
     groupId: typeof partial.groupId === 'string' && partial.groupId.length > 0 ? partial.groupId : undefined,
@@ -87,6 +90,8 @@ export function createEdge(partial = {}) {
     to: String(partial.to || ''),
     label: partial.label ?? '',
     routing: EDGE_ROUTINGS.includes(partial.routing) ? partial.routing : 'curved',
+    fromPort: ['north','east','south','west'].includes(partial.fromPort) ? partial.fromPort : undefined,
+    toPort: ['north','east','south','west'].includes(partial.toPort) ? partial.toPort : undefined,
     arrowStart: partial.arrowStart === true ? true : undefined,
     arrowEnd: partial.arrowEnd === false ? false : undefined,
     style: {
@@ -162,7 +167,7 @@ export function validateDocument(input) {
     if (d.previous != null) {
       if (!object(d.previous)) bad(p+'.previous','expected object');
       else {
-        const allowed = ['kind','x','y','w','h','label','src','locked','groupId','points','seed','style','from','to','routing','arrowStart','arrowEnd'];
+        const allowed = ['kind','x','y','w','h','label','component','src','locked','groupId','points','seed','style','from','to','routing','fromPort','toPort','arrowStart','arrowEnd'];
         if (Object.keys(d.previous).some(k => !allowed.includes(k))) bad(p+'.previous','invalid rollback fields');
         checkItem(d.previous,p+'.previous',true);
       }
@@ -175,6 +180,7 @@ export function validateDocument(input) {
     for (const k of ['x','y']) if (n[k] !== undefined && !coord(n[k])) bad(p+'.'+k,'invalid coordinate');
     for (const k of ['w','h']) if (n[k] !== undefined && (!coord(n[k]) || n[k] <= 0 || n[k] > 50000)) bad(p+'.'+k,'invalid size');
     if (n.label !== undefined && !textOK(n.label)) bad(p+'.label','invalid text');
+    if (n.component != null && !validateComponent(n.component)) bad(p+'.component','invalid or unsafe component');
     if (n.src !== undefined && !imageSrcOK(n.src)) bad(p+'.src','invalid or unsafe image src');
     if (n.locked !== undefined && typeof n.locked !== 'boolean') bad(p+'.locked','expected boolean');
     if (n.groupId !== undefined && !idOK(n.groupId)) bad(p+'.groupId','invalid groupId');
@@ -182,6 +188,7 @@ export function validateDocument(input) {
     if (n.arrowEnd !== undefined && typeof n.arrowEnd !== 'boolean') bad(p+'.arrowEnd','expected boolean');
     if (n.points !== undefined && (!Array.isArray(n.points) || n.points.length > 50000 || !n.points.every(point))) bad(p+'.points','invalid points');
     if (n.seed !== undefined && !Number.isFinite(n.seed)) bad(p+'.seed','invalid seed');
+    for(const k of ['fromPort','toPort'])if(n[k]!==undefined&&!['north','east','south','west'].includes(n[k]))bad(p+'.'+k,'invalid connection port');
     if (n.routing !== undefined && !EDGE_ROUTINGS.includes(n.routing)) bad(p+'.routing','invalid routing');
     for (const k of ['from','to']) if (n[k] !== undefined && !idOK(n[k])) bad(p+'.'+k,'invalid endpoint');
     checkStyle(n.style,p+'.style');

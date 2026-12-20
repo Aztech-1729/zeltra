@@ -1,3 +1,4 @@
+import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
 import { getDocumentBounds, getEdgeAnchors, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
 
@@ -38,6 +39,11 @@ function arrowPath(x, y, angle, head = 12) {
 }
 
 // Vector geometry mirrors the canvas shapes; rough ink is intentionally clean.
+export function exportAssetNotices(doc){
+  const seen=new Map();
+  for(const n of doc.nodes||[])if(n.component){const c=n.component,key=c.sourceId||c.id;seen.set(key,[c.name,key,c.source,c.license,c.revision].filter(Boolean).join(' | '));}
+  return 'Zeltra component asset credits\nThird-party artwork and brand marks retain their upstream license and trademark terms.\n'+[...seen.values()].sort().join('\n')+'\n';
+}
 export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) {
   const b = getDocumentBounds(doc, 64);
   const docNodes = doc.nodes || [];
@@ -56,7 +62,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
     const a = nodes.get(e.from);
     const z = nodes.get(e.to);
     if (!a || !z) return '';
-    const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, z);
+    const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, z, e);
     const mx = (x1 + x2) / 2;
     const my = (y1 + y2) / 2;
     let route = `M ${x1} ${y1} L ${x2} ${y2}`;
@@ -98,6 +104,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
   });
 
   function nodeSVG(n) {
+    if(n.component){const card=componentCardSVG(n,{isDark});if(card)return card;}
     const { x, y, w, h } = n;
     const cx = x + w / 2;
     const cy = y + h / 2;
@@ -201,7 +208,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
     ? `<rect width="${b.w}" height="${b.h}" fill="${isDark ? '#0c1220' : '#fafaf9'}"/>`
     : '';
   return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}">${bg}<g transform="translate(${-b.x} ${-b.y})">` +
+    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}"><metadata>${esc(exportAssetNotices(doc))}</metadata>${bg}<g transform="translate(${-b.x} ${-b.y})">` +
     docNodes.filter((n) => n.kind === 'frame').map(nodeSVG).join('') +
     edgeSVG.join('') +
     docNodes.filter((n) => n.kind !== 'frame').map(nodeSVG).join('') +

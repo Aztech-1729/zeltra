@@ -11,7 +11,7 @@ const vendorRoot = path.join(pkgRoot, 'vendor');
 fs.rmSync(vendorRoot, { recursive: true, force: true });
 fs.mkdirSync(vendorRoot, { recursive: true });
 
-for (const dir of ['schema', 'engine', 'web']) {
+for (const dir of ['schema', 'engine', 'components', 'web']) {
   const src = path.join(repoRoot, 'packages', dir);
   const dst = path.join(vendorRoot, dir);
   fs.cpSync(src, dst, {

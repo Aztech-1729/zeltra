@@ -41,11 +41,23 @@ Requires **Node.js 20+**.
 | `move_agent_cursor` | Stream live named cursor movement (`agt_planner`, `agt_arch`, `agt_reviewer`) over the local WebSocket bridge. |
 | `resolve_diff` | Status check only — **human review is required in the browser UI** (returns HTTP `403` for agents). |
 | `export_board` | Export the current board as `.zeltra.json` or SVG vector markup. |
+| `search_components` | Search installed components by name, category, or pack. |
+| `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
+| `get_component` | Read a portable component snapshot, style, ports and provenance. |
+| `list_component_packs` | Discover installed and version-pinned optional collections. |
+| `propose_diagram` | Propose a complete graph or starter template for human review. |
+| `auto_layout` | Preview or propose layered layout changes. |
+| `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
+| `suggest_components` | Suggest matching installed components without guessing unknown brands. |
+| `search_templates` | Find editable starter diagrams. |
 
 ## Core Workflows
 
 ### 1. Read Before Drawing
 Always call `get_board` first so new nodes do not overlap existing elements and IDs remain unique.
+
+### Semantic architecture diagrams
+Use `resolve_components` with names like MongoDB, Redis, Claude Code, Kubernetes, or FastAPI. If ambiguous, use `search_components` or ask the user instead of guessing. Submit a full graph via `propose_diagram` with unique node IDs, `component` set to a resolved ID/name, labeled edges and a meaningful reason. Use `search_templates` for editable starters. Call `validate_diagram` afterward; layout previews are nonmutating until `auto_layout` receives `apply: true`, which still requires human review. Do not manufacture unsupported SVG or download assets through agent tools. Users explicitly install optional collections with the local CLI, and must comply with artwork licenses.
 
 ### 2. Respond to Circle-to-Edit Prompts
 1. Call `get_circled_context`.
