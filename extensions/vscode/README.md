@@ -1,3 +1,19 @@
-# Zeltra Local (extension preview)
+# Zeltra Local (VS Code Extension)
 
-Open this folder (`extensions/vscode`) in VS Code, press F5 to launch the Extension Development Host, or package locally with `npx @vscode/vsce package`. Start the board separately (`zeltra-mcp --serve`). Open the Command Palette and run **Zeltra: Open Local Board**. Git commands require a trusted local Git workspace, Node.js on PATH, and machine-level `zeltra.cliPath` pointing to the installed `zeltra-mcp.js` or the source checkout's `packages/mcp-server/bin/zeltra-mcp.js`. The architecture command creates a JSON document to save/import manually; snapshot/commit commands use the configured local bridge. This extension opens an external browser; it is not an embedded editor or Marketplace-published package yet.
+Open a local **Zeltra** whiteboard (`http://127.0.0.1:4477`), map tracked workspace files into `.zeltra.json`, and save/commit `.zeltra/board.zeltra.json` snapshots straight from VS Code.
+
+## Install from `.vsix`
+Download `zeltra-local-0.2.3.vsix` from the [GitHub Release](https://github.com/Aztech-1729/zeltra/releases/latest) and run:
+```bash
+code --install-extension zeltra-local-0.2.3.vsix
+```
+
+## Run Locally or Package
+- Open `extensions/vscode` in VS Code and press **F5** to launch the Extension Development Host.
+- Package a fresh `.vsix`: `npx -y @vscode/vsce package --no-dependencies`
+- Publish to VS Code Marketplace (requires publisher PAT): `npx -y @vscode/vsce publish --no-dependencies`
+- Publish to Open VSX (requires Open VSX PAT): `npx -y ovsx publish zeltra-local-0.2.3.vsix`
+
+## Requirements
+- Start the local bridge separately (`npx -y zeltra-mcp --serve`).
+- Git commands require a trusted local Git workspace, Node.js 20+, and machine-level `zeltra.cliPath` pointing to `zeltra-mcp.js`.

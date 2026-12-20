@@ -203,10 +203,17 @@ function performUndo() {
   state.selectedEdgeId = null;
   hideReviewCard();
   updateUndoUI();
+  let pausedAutoAccept = false;
+  if (autoAcceptAI && countDiffStats(state.doc).total > 0) {
+    autoAcceptAI = false;
+    try { localStorage.setItem(AUTO_ACCEPT_KEY, '0'); } catch {}
+    updateAutoAcceptUI();
+    pausedAutoAccept = true;
+  }
   save({ skipUndo: true });
   updateUI();
   requestRender();
-  toast('Undo');
+  toast(pausedAutoAccept ? 'Undo restored pending changes — Auto-Accept paused' : 'Undo');
 }
 
 function performRedo() {

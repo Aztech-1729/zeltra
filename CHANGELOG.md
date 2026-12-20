@@ -2,6 +2,15 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.2.3] — 2026-12-20
+
+### Fixed & Hardened
+- **Auto-Accept Undo safety edge case (`@zeltra/web`)**: Pressing Undo (`Ctrl+Z`) when it restores pending diffs now automatically pauses **Auto-Accept AI Draws** (`localStorage` → `'0'`) and alerts the user, so an undone deletion can never be silently re-accepted by a subsequent AI proposal.
+- **Expanded Playwright E2E regression test (`tests/browser.spec.js`)**: Proves Undo pauses Auto-Accept, a subsequent AI proposal leaves the undone deletion intact, MCP `resolve_diff` stays HTTP `403`, and explicitly re-enabling Auto-Accept resumes direct commits on clean boards.
+- **Multi-tier scale & RAM benchmark (`scripts/bench.js`)**: Benchmarks **1,000 / 5,000 / 10,000 nodes** (up to 12,000 edges) including heap RAM deltas.
+- **VS Code extension packaging (`extensions/vscode/`)**: Bumped to `0.2.3`, added `.vscodeignore` and `LICENSE`, updated install & Marketplace/Open VSX publish docs, and attached `zeltra-local-0.2.3.vsix` to the GitHub Release.
+- **README Agent Skill docs**: Documented installing `skills/zeltra/SKILL.md` for Claude Code, Codex CLI, Antigravity, and Gemini CLI.
+
 ## [0.2.2] — 2026-12-20
 
 ### Improved — Studio-Grade UI Overhaul & Hardened Auto-Accept

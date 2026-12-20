@@ -134,12 +134,30 @@ test('Auto-Accept requires confirmation on pending deletions, supports Undo, and
     await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.some(n=>n.id==='keep_me'))).toBe(false);
     await expect(p.locator('#menu-auto-accept-state')).toHaveText('ON');
 
-    // Undo (Ctrl+Z) restores the deleted node cleanly!
+    // Undo (Ctrl+Z) restores the deleted node AND pauses Auto-Accept so it is never re-deleted!
     await p.keyboard.press('Control+z');
     await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='keep_me')?.diff?.state)).toBe('deleted');
+    await expect(p.locator('#btn-auto-accept')).toHaveAttribute('aria-pressed','false');
+    await expect(p.locator('#menu-auto-accept-state')).toHaveText('OFF');
 
-    // Future AI proposal auto-commits directly while MCP resolve_diff stays 403
+    // Subsequent AI proposal while paused must NOT silently re-accept the undone deletion
+    const nextAdd=await tool('propose_diagram_diff',{addNodes:[{id:'while_paused',label:'Paused Add',x:220,y:0}]});
+    expect(nextAdd.status).toBe(200);
+    await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='while_paused')?.diff?.state)).toBe('added');
+    expect(await p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='keep_me')?.diff?.state)).toBe('deleted');
+
+    // MCP resolve_diff stays strictly 403
     expect((await tool('resolve_diff',{targetId:'keep_me',decision:'accept'})).status).toBe(403);
+
+    // Re-enabling Auto-Accept with a clean board auto-commits future AI proposals directly
+    await p.evaluate(()=>window.ZeltraAI.setBoard({
+      schemaVersion:'1.0',boardId:'auto-accept-clean',title:'Auto-Accept Clean',
+      nodes:[],edges:[],history:[],spatialPrompts:[]
+    }));
+    await expect.poll(async()=>(await read()).boardId).toBe('auto-accept-clean');
+    await p.locator('button[commandfor="main-menu"]').click();
+    await p.locator('#menu-auto-accept').click();
+    await expect(p.locator('#menu-auto-accept-state')).toHaveText('ON');
     const add=await tool('propose_diagram_diff',{addNodes:[{id:'direct_ai',label:'Direct AI',x:220,y:0}]});
     expect(add.status).toBe(200);
     await expect.poll(()=>p.evaluate(()=>window.ZeltraAI.getBoard().nodes.find(n=>n.id==='direct_ai')?.diff?.state)).toBe('committed');

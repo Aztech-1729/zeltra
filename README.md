@@ -115,6 +115,12 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `resolve_diff` | Compatibility stub; decisions require human review in the UI |
 | `export_board` | Export `.zeltra.json` or SVG vector markup |
 
+### Reusable Agent Skill (`SKILL.md`)
+Copy [`skills/zeltra/SKILL.md`](skills/zeltra/SKILL.md) into any Agent Skills-compatible directory:
+- **Claude Code:** `~/.claude/skills/zeltra/SKILL.md`
+- **Codex CLI:** `~/.codex/skills/zeltra/SKILL.md`
+- **Antigravity / Gemini CLI:** `~/.gemini/config/skills/zeltra/SKILL.md` or `.agents/skills/zeltra/SKILL.md`
+
 ### Local board reliability and privacy
 
 The bridge binds only to loopback. Browser sessions and local MCP processes share one revisioned board per port; no external API key is needed. Local OS processes are trusted. Do not expose this bridge to the internet.
