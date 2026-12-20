@@ -2,6 +2,21 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.4.0] — 2026-12-20
+
+### Added — Professional Compiler, 590k Offline Library, Canvas-Only Plans & Production Hardening
+- **Professional Diagram Compiler (PR #11)**: Native editorial cards with eyebrows/titles/body/left accent bars, heading/note/badge variants, automatic card sizing, long-word wrapping, Polish action with undo, and `auto_layout(polish: true)`.
+- **Complete Compressed Offline Component Library (PR #11)**: **590,479 native vector entries across 296 collections** in a seekable Brotli archive (**850.3 MB → 94.2 MB**, 88.92% smaller), zero external runtime dependencies.
+- **22 MCP Tools & Typed Diagrams (PR #12)**: Live project plans (up to 24 phases / 200 tasks with dependency checks, versions & attributed evidence), editable `sequence`/`erd`/`uml`/`bpmn`/`c4` diagrams, viewport culling, `--git sync-architecture` / `--git watch-architecture`, and **bridge protocol v5**.
+- **100% Canvas-Only & Floating Browser Window (PR #13)**: Removed separate `/workspace.html` pages; `Plans` rail button zooms straight to plan cards on the canvas, and `show_workspace({ openBrowser: true })` opens a sleek frameless floating Chromium/Chrome/Edge `--app` window.
+
+### Fixed — Production Hardening (PR #14)
+- **Single-window smart reuse**: `show_workspace({ openBrowser: true })` checks `clients.size > 0` before spawning a browser window — when a canvas window is already open, it broadcasts `focus_plan` to reuse and focus the existing window instead of opening duplicates. Added WS keepalive (`30s`).
+- **Dark-mode heading contrast**: Backgroundless editorial/typed-diagram headings now always follow canvas `isDark` so they never render dark-on-dark even when `theme: "light"` is set.
+- **Phase header overlap prevention**: `compileProjectPlan` pre-measures all phase heading widths and sizes column stride to prevent overlaps in `validate_diagram`.
+- **Frame label contrast**: Fixed frame labels on light fills in dark Canvas & SVG export.
+- **Bridge, CLI & focus hardening**: Startup race fix (`store` before `session`), JSON object body validation, single-serialize `broadcast()`, safe WS control-frame writes, strict `ZELTRA_PORT` validation, early-exit detection in `ensureSession`, `focusPlan()` helper (`?planId=` normalization + deleted-node filtering), `fitBoard` zoom floor `0.15`, and updated `packages/mcp-server/README.md` (`22 Tools`, `v0.4.0`, `bridge v5`).
+
 ## [0.3.1] — 2026-12-20
 
 ### Added & Hardened (PR #9 + Studio Sync Polish)

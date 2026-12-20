@@ -17,7 +17,8 @@ if(process.argv.includes('--version')){console.log(VERSION);process.exit(0);}
 const vendorRoot = path.join(pkgRoot, 'vendor');
 const isBundled = fs.existsSync(path.join(vendorRoot, 'engine/index.js'));
 const PACKAGES_ROOT = isBundled ? vendorRoot : path.resolve(pkgRoot, '..');
-const PORT = process.env.ZELTRA_PORT === undefined ? 4477 : Number(process.env.ZELTRA_PORT);
+const rawPort = process.env.ZELTRA_PORT;
+const PORT = rawPort === undefined ? 4477 : (/^\d+$/.test(rawPort) ? Number(rawPort) : NaN);
 const SERVE_MODE = process.argv.includes('--serve');
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error('Invalid ZELTRA_PORT');
 const engineMod = await import(isBundled ? '../vendor/engine/index.js' : '../../engine/index.js');
@@ -215,10 +216,11 @@ async function ensureSession() {
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--serve'],{
     detached:true,stdio:'ignore',windowsHide:true,env:process.env
   });
-  let spawnError;
-  child.on('error',e=>{spawnError=e;});child.unref();
+  let spawnError, exitCode = null;
+  child.on('error',e=>{spawnError=e;});child.once('exit',code=>{exitCode=code ?? 1;});child.unref();
   for(let i=0;i<50;i++){
     if(spawnError)throw spawnError;
+    if(exitCode!==null)throw new Error('Zeltra bridge exited immediately (code '+exitCode+'); run --serve to see errors.');
     try { return await discoverBridge(PORT); }
     catch(e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; await new Promise(r=>setTimeout(r,100)); }
   }
@@ -241,7 +243,8 @@ if(assetIndex>=0){
         const next=buildArchitectureProposal(current.doc,source,root,professionalMod.professionalNode);
         if(!next.count)return {ok:true,scope:next.scope,changes:0,message:'Architecture already current'};
         const response=await fetch(base+'/api/tool',{method:'POST',headers,body:JSON.stringify({name:'propose_diagram_diff',args:{...next.proposal,expectedRevision:current.revision,expectedStoreId:current.storeId}}),signal:AbortSignal.timeout(10000)});
-        const result=await response.json();if(!response.ok)throw Error(result.error||'Architecture proposal failed');
+        const raw=await response.text();let result;try{result=JSON.parse(raw);}catch{throw Error('Bridge returned HTTP '+response.status+': '+raw.slice(0,120));}
+        if(!response.ok)throw Error(result.error||'Architecture proposal failed');
         return {ok:true,scope:next.scope,changes:next.count,reviewRequired:true,boardUrl:base+'/'};
       },
       getBoard:async()=>{
@@ -285,7 +288,7 @@ if (SERVE_MODE) {
       try {
         if (method==='initialize') {
           const requested=params?.protocolVersion;
-          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}},instructions:'Everything lives directly on the live Zeltra canvas (http://127.0.0.1:'+(PORT||4477)+'/). For project plans use propose_project_plan, then show_workspace with openBrowser=true to open the floating Chromium/Chrome/Edge canvas window on screen. Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
+          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}},instructions:'Everything lives directly on the live Zeltra canvas (http://127.0.0.1:'+(session?.port||PORT||4477)+'/). For project plans use propose_project_plan, then show_workspace with openBrowser=true (reuses any open canvas window or launches a floating Chromium/Chrome/Edge app window). Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
         }
         else if(method==='resources/list')reply(id,{resources:[]});
         else if(method==='resources/read')fail(id,-32602,'Unknown resource');

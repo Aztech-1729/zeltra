@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {compileDiagram,materializeNode} from './diagram.js';
 import {professionalNode,professionalLayout,auditPresentation} from './professional.js';
 import {assistantIntro} from './professional-fixture.js';
-import {presentationGeometry,isPresentation,fitText,estimateWidth,exportToSVG,proposeAddNode,proposeEditNode,resolveItemDiff} from '../engine/index.js';
+import {presentationGeometry,presentationPalette,isPresentation,fitText,estimateWidth,exportToSVG,proposeAddNode,proposeEditNode,resolveItemDiff} from '../engine/index.js';
 import {createDocument,validateDocument} from '../schema/index.js';
 
 test('reference composition preserves all copy, has native cards and no text overflow or overlap',()=>{
@@ -55,4 +55,13 @@ test('clean export hides review markings and pending deletes without changing st
   const d=createDocument();proposeAddNode(d,{...materializeNode({id:'a',label:'Safe <content>'}),x:0,y:0});
   const copy=structuredClone(d),svg=exportToSVG(d,{isDark:false,showDiff:false});
   assert.ok(svg.includes('Safe &lt;content&gt;'));assert.ok(!svg.includes('#10b981'));assert.deepEqual(d,copy);
+});
+
+test('backgroundless headings adapt to dark canvas even when style.theme is light',()=>{
+  const h={kind:'text',label:'Title',style:{presentation:'heading',theme:'light'}};
+  const darkPal=presentationPalette(h,true);
+  const lightPal=presentationPalette(h,false);
+  assert.equal(darkPal.dark,true);
+  assert.equal(lightPal.dark,false);
+  assert.notEqual(darkPal.ink,lightPal.ink);
 });

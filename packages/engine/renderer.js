@@ -288,7 +288,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     if (node.label) {
       ctx.save();
       ctx.font = '700 12px "Inter", system-ui, sans-serif';
-      ctx.fillStyle = isDark ? '#a5b4fc' : stroke;
+      ctx.fillStyle = hasFill ? contrastInk(fill, isDark) : (isDark ? '#a5b4fc' : stroke);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(node.label.toUpperCase(), x + 14, y + 10, Math.max(1,w-28));

@@ -15,7 +15,7 @@ export const WORKSPACE_TOOLS=[
  def('get_project_plan','Read current plan progress, per-task version, evidence and unmet dependencies. Omit planId to list plans.',{planId:str}),
  def('export_project_plan','Export an actual project plan as Markdown checklist or structured JSON, including statuses, dependencies and reported evidence.',{planId:str,format:{type:'string',enum:['markdown','json']}},['planId']),
  def('update_task_status','Report actual task progress on an accepted plan right on the canvas. Use expectedVersion from get_project_plan. Done or blocked requires evidence; cannot complete before dependencies. Does not run the task or approve diagram proposals.',{taskId:str,status,expectedVersion:integer,evidence:str,agentId:str},['taskId','status','expectedVersion']),
- def('show_workspace','Return the live Zeltra canvas URL and structured plan/board summary. Set openBrowser=true to launch a sleek floating Chromium/Chrome/Edge app window showing the live canvas directly on the user\'s screen.',{planId:str,view,theme:{type:'string',enum:['light','dark']},openBrowser:bool})
+ def('show_workspace','Return the live Zeltra canvas URL and structured plan/board summary. Set openBrowser=true to focus an already-open canvas window or launch a sleek floating Chromium/Chrome/Edge app window if none is open.',{planId:str,view,theme:{type:'string',enum:['light','dark']},openBrowser:bool,forceNewWindow:bool})
 ];
 export function createWorkspaceView(workflow,engine){
   return (state,args,port)=>{
@@ -23,7 +23,7 @@ export function createWorkspaceView(workflow,engine){
     if(args.view!==undefined&&!['plan','board'].includes(args.view))throw Error('Invalid workspace view');
     if(args.theme!==undefined&&!['light','dark'].includes(args.theme))throw Error('Invalid theme');
     if(args.openBrowser!==undefined&&typeof args.openBrowser!=='boolean')throw Error('Invalid openBrowser');
-    const doc=state.doc,plans=workflow.projectPlans(doc),plan=args.planId?workflow.projectPlans(doc,args.planId):plans.length?workflow.projectPlans(doc,plans[0].id):null;
+    const doc=state.doc,plans=workflow.projectPlans(doc),plan=args.planId!==undefined?workflow.projectPlans(doc,args.planId):plans.length?workflow.projectPlans(doc,plans[0].id):null;
     const view=args.view||(plan?'plan':'board'),theme=args.theme||'light';
     const params=new URLSearchParams();if(plan)params.set('planId',plan.id);
     const base='http://127.0.0.1:'+port;
@@ -59,8 +59,9 @@ function findAppBrowser(platform,exists=fs.existsSync){
 }
 export function launchWorkspace(port,relative,{platform=process.platform,spawnFn=spawn,existsFn=fs.existsSync}={}){
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid workspace port');
+  if(typeof relative!=='string')throw Error('Invalid workspace URL');
   const url=new URL(relative,'http://127.0.0.1:'+port);
-  if(url.origin!=='http://127.0.0.1:'+port||url.pathname!=='/'||url.username||url.password)throw Error('Only the local Zeltra canvas can be opened');
+  if(url.origin!=='http://127.0.0.1:'+port||url.pathname!=='/'||url.username||url.password||url.hash)throw Error('Only the local Zeltra canvas can be opened');
   if(process.env.ZELTRA_DISABLE_BROWSER_OPEN==='1')return {requested:false,message:'Local browser opening is disabled; use the URL.'};
   const appBrowser=findAppBrowser(platform,existsFn);
   const appArgs=['--app='+url.href,'--window-size=1280,820','--new-window'];
