@@ -315,6 +315,10 @@ if (!SERVE_MODE) {
   const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
   const fail = (id, message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } })}\n`);
 
+  rl.on('close', () => {
+    setTimeout(() => process.exit(0), 20);
+  });
+
   rl.on('line', (rawLine) => {
     const line = rawLine.replace(/^\uFEFF/, '');
     if (!line.trim()) return;

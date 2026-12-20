@@ -30,7 +30,7 @@ jobs:
 
       - name: Verify MCP server stdio JSON-RPC handshake
         run: |
-          node -e '
+          node --input-type=module -e '
             import { spawn } from "node:child_process";
             const proc = spawn("node", ["packages/mcp-server/bin/zeltra-mcp.js"], { stdio: ["pipe", "pipe", "inherit"] });
             let out = "";

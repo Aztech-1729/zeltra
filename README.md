@@ -29,23 +29,31 @@ Existing AI whiteboard tools split into two broken halves:
 ### 1. Live Multi-Agent Cursors
 Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide across the canvas and draw shapes, connectors, and sticky notes in real time with fading motion trails and a `1x / 3x / Instant` speed switch.
 
-![Zeltra Live Multi-Agent Cursors](docs/images/live-agents.jpg)
+![Zeltra Live Multi-Agent Cursors](docs/images/live-agents.png)
 
 ### 2. Visual Diff Mode ("PRs for Diagrams")
 AI agents propose edits without silently overwriting your board. Additions glow **emerald green** (`+ ADDED`), edits glow **amber** (`~ MODIFIED`), removals show **red dashed ghosts** (`− REMOVED`), and you click **Accept / Reject** per change or **Accept All / Reject All**.
 
-![Zeltra Visual Diff Mode](docs/images/visual-diff.jpg)
+![Zeltra Visual Diff Mode](docs/images/visual-diff.png)
 
 ### 3. Circle-to-Edit & Time-Travel Flight Recorder
 Loop around any component with the red **Circle-to-Edit (`C`)** tool, type what to change, and scrub forward or backward through the append-only `history` event log with pinned agent reasoning notes — or export the replay directly to **WebM video**, **2× PNG**, **SVG vector**, or **`.zeltra.json`**.
 
-![Zeltra Circle-to-Edit & Time-Travel Replay](docs/images/replay-circle-to-edit.jpg)
+![Zeltra Circle-to-Edit & Time-Travel Replay](docs/images/replay-circle-to-edit.png)
 
 ---
 
-## Quick Start (Zero Dependencies!)
+## Quick Start (`npx zeltra-mcp`)
 
-Requires **Node.js >= 20** (no `npm install` needed!).
+Requires **Node.js >= 20** — zero dependencies, zero API keys.
+
+```bash
+npx -y zeltra-mcp --serve
+```
+
+Open **`http://127.0.0.1:4477`** in your browser.
+
+Or run from source:
 
 ```bash
 git clone https://github.com/Aztech-1729/zeltra.git
@@ -53,7 +61,11 @@ cd zeltra
 npm start
 ```
 
-Open **`http://127.0.0.1:4477`** in your browser.
+Run the external live WebSocket agent demo (while `npm start` or `npx zeltra-mcp --serve` is running):
+
+```bash
+npm run demo
+```
 
 Run unit tests:
 
@@ -71,8 +83,8 @@ Add **Zeltra** to Claude Code, Cursor, Gemini CLI, or any MCP client:
 {
   "mcpServers": {
     "zeltra": {
-      "command": "node",
-      "args": ["/path/to/zeltra/packages/mcp-server/bin/zeltra-mcp.js"]
+      "command": "npx",
+      "args": ["-y", "zeltra-mcp"]
     }
   }
 }
