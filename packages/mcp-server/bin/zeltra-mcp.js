@@ -24,6 +24,7 @@ const registryMod=await import(isBundled?'../vendor/components/registry.js':'../
 const componentMod=await import(isBundled?'../vendor/components/mcp.js':'../../components/mcp.js');
 const diagramMod=await import(isBundled?'../vendor/components/diagram.js':'../../components/diagram.js');
 const registry=registryMod.createRegistry();
+const {createPackJobs}=await import('./pack-jobs.js');
 const {buildShowcaseDocument, exportToSVG, proposeAddEdge, proposeAddNode, proposeDeleteNode, proposeEditNode} = engineMod;
 
 // MCP Tool Definitions
@@ -154,7 +155,7 @@ function handleToolCall(doc, name, args = {}) {
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:Object.keys(registryMod.PACKS).filter(id=>registryMod.eligible(registryMod.PACKS[id]))})});
   try {
     session = await candidate.start();
     bridge = candidate;

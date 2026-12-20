@@ -95,7 +95,7 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set();
   let store,session;
   const rootReal=fs.realpathSync(root);
@@ -144,6 +144,20 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         return json(res,200,session);
       }
       if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:clients.size});
+      if(url.pathname==='/api/asset-job'){
+        if(!packJobs)return json(res,404,{error:'Pack installation unavailable'});
+        // UI credential + same-origin browser fetch only. Local OS processes remain trusted.
+        if(!same(req.headers.authorization,'Bearer '+browserToken)||req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-mode']!=='cors')return json(res,403,{error:'Browser installation authorization required'});
+        if(req.method==='GET')return json(res,200,packJobs.snapshot());
+        if(req.method==='POST'){
+          if(!String(req.headers['content-type']||'').startsWith('application/json'))return json(res,415,{error:'JSON required'});
+          const body=await readBody(req);
+          if(body?.action==='install')return json(res,202,packJobs.start(body.target));
+          if(body?.action==='cancel')return json(res,200,packJobs.cancel());
+          return json(res,400,{error:'Unsupported asset action'});
+        }
+        return json(res,405,{error:'Method not allowed'});
+      }
       if((url.pathname==='/api/components'||url.pathname==='/api/component-packs')&&req.method==='GET'){
         if(!catalog)return json(res,404,{error:'Catalog unavailable'});
         if(!authorized(req)&&!same(req.headers.authorization,'Bearer '+browserToken))return json(res,401,{error:'Unauthorized'});
@@ -221,6 +235,6 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
       }catch(err){server.close();throw err;}
     },
     call,
-    close(){for(const s of clients)s.destroy();server.closeAllConnections();server.close();}
+    close(){packJobs?.close();for(const s of clients)s.destroy();server.closeAllConnections();server.close();}
   };
 }

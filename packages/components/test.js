@@ -81,6 +81,8 @@ test('optional local Iconify pack indexes and loads only valid vectors with alia
     assert.equal(registry.search({query:'good',includeIcons:true}).items[0].id,'fixture:good');
     assert.equal(registry.get('fixture:bad'),null);
     assert.equal(registry.get('fixture:good').icon.width,24);
+    const index=JSON.parse(fs.readFileSync(path.join(root,'fixture.index.json'),'utf8'));assert.match(index.bodyFile,/^fixture\.icons\.[a-f0-9]{64}\.json$/);
+    const bodyPath=path.join(root,index.bodyFile);fs.writeFileSync(bodyPath,'{}');assert.equal(createRegistry(root).get('fixture:good'),null);
     assert.ok(svgIcon('<svg viewBox="0 0 24 24" fill="none"><title>Asset</title><path stroke="#123456" d="M0 0L24 24"/></svg>').body.includes('fill="none"'));
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

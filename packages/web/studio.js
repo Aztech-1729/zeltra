@@ -25,7 +25,7 @@ function importSVG(source,name){
 }
 export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,showAgents,showHistory,toast}){
   const panel=$('component-library'),search=$('component-query'),categories=$('component-category'),packFilter=$('component-pack-filter'),results=$('component-results'),status=$('component-status'),pages=$('component-pages'),title=$('component-panel-title');
-  let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,custom=localCustom(),lastItems=new Map();
+  let opened=false,tab='components',offset=0,timer,seq=0,controller,remoteToken=null,packInfo=null,jobTimer=null,jobState=null,custom=localCustom(),lastItems=new Map();
   for(const c of ['All',...CATEGORIES,'Custom']){const o=el('option','',c);o.value=c==='All'?'':c;categories.appendChild(o);}
   function setPackOptions(){
     const old=packFilter.value;packFilter.replaceChildren();for(const [v,name] of [['','All installed packs'],['core','Zeltra Core'],...((packInfo?.installed||[]).map(p=>[p.id,p.name])),...(custom.length?[['local','My SVG assets']]:[])]){
@@ -34,21 +34,50 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
     if([...packFilter.options].some(o=>o.value===old))packFilter.value=old;
   }
   setPackOptions();
-  async function request(path,signal){
+  async function request(path,signal,init={}){
     if(!['127.0.0.1','localhost'].includes(location.hostname)||location.protocol!=='http:')throw Error('Offline');
     if(!remoteToken){const r=await fetch('/api/session',{signal,cache:'no-store'});if(!r.ok)throw Error('Offline');remoteToken=(await r.json()).token;}
-    const r=await fetch(path,{headers:{Authorization:'Bearer '+remoteToken},signal,cache:'no-store'});
+    const r=await fetch(path,{...init,headers:{...init.headers,Authorization:'Bearer '+remoteToken},signal,cache:'no-store'});
     if(r.status===401){remoteToken=null;throw Error('Session changed');}
-    if(!r.ok)throw Error('Catalog unavailable');return r.json();
+    if(!r.ok){let msg='Catalog unavailable';try{msg=(await r.json()).error||msg;}catch{}throw Error(msg);}return r.json();
   }
   const copy=async command=>{try{await navigator.clipboard.writeText(command);toast('Copied local install command');}catch{toast(command);}};
+
+  const jobPanel=$('component-job'),jobText=$('component-job-text'),jobProgress=$('component-job-progress'),jobLog=$('component-job-log'),jobCancel=$('component-job-cancel');
+  const busy=()=>['running','cancelling'].includes(jobState?.status);
+  function renderJob(){
+    jobPanel.hidden=!jobState||jobState.status==='idle';
+    if(jobPanel.hidden)return;
+    jobText.textContent=jobState.target+' · '+jobState.status+' · '+jobState.completed+'/'+jobState.total+' packs';
+    jobProgress.max=Math.max(1,jobState.total);jobProgress.value=Math.min(jobProgress.max,jobState.completed);
+    jobLog.textContent=(jobState.logs||[]).slice(-4).join('\n');jobCancel.disabled=!busy();jobCancel.hidden=!busy();
+    for(const b of results.querySelectorAll('[data-pack-install]'))b.disabled=busy()||b.dataset.restricted==='true';
+  }
+  async function pollJob(){
+    clearTimeout(jobTimer);
+    try{
+      const prior=jobState?.status;jobState=await request('/api/asset-job');renderJob();
+      if(busy())jobTimer=setTimeout(pollJob,850);
+      else if(prior==='running'||prior==='cancelling'){
+        packInfo=null;toast(jobState.status==='completed'?'Asset packs installed':'Asset job '+jobState.status);
+        if(opened)refresh();
+      }
+    }catch{if(busy()){jobText.textContent='Reconnecting to installer…';jobTimer=setTimeout(pollJob,1800);}}
+  }
+  async function install(target){
+    if(busy())return;
+    if(!confirm(target==='all'?'Download all eligible collections? This may take substantial disk space and network traffic. Artwork licenses still apply.':'Download '+target+' from the pinned upstream source? Artwork licenses still apply.'))return;
+    try{jobState=await request('/api/asset-job',undefined,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'install',target})});renderJob();pollJob();}catch(e){toast('Install failed: '+e.message);}
+  }
+  jobCancel.addEventListener('click',async()=>{try{jobState=await request('/api/asset-job',undefined,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel'})});renderJob();pollJob();}catch(e){toast(e.message);}});
+
   function setTab(value){
     tab=value;offset=0;search.value='';title.textContent=value==='templates'?'Template Library':value==='packs'?'Component Packs':'Component Library';
     search.placeholder=value==='templates'?'Search editable templates…':value==='packs'?'Find an upstream collection…':'Search MongoDB, Claude, Kubernetes…';
     for(const b of panel.querySelectorAll('[data-library-tab]'))b.setAttribute('aria-pressed',String(b.dataset.libraryTab===tab));
     categories.hidden=tab!=='components';packFilter.hidden=tab!=='components';
     for(const b of document.querySelectorAll('[data-studio-view]'))b.setAttribute('aria-pressed',String(opened&&b.dataset.studioView===tab));
-    refresh();
+    refresh();if(tab==='packs')pollJob();
   }
   function open(value='components'){
     opened=true;panel.hidden=false;document.body.classList.add('studio-library-open');
@@ -90,12 +119,13 @@ export function mountStudio({insert,template,layout,smartStyle,onOpen,onClose,sh
     results.className='component-pack-list';results.replaceChildren();pages.hidden=true;
     const q=search.value.toLowerCase().trim(),list=info?.available||[];
     if(!info){results.append(el('div','component-empty','Connect the local bridge to browse installed and available packs.'));status.textContent='Offline';return;}
-    const installAll=el('button','pack-install-all','Copy command to install all eligible packs');installAll.type='button';installAll.addEventListener('click',()=>copy('npx -y zeltra-mcp --assets install all'));results.append(installAll);
+    const installAll=el('button','pack-install-all','Install all eligible packs');installAll.type='button';installAll.dataset.packInstall='all';installAll.disabled=busy();installAll.addEventListener('click',()=>install('all'));results.append(installAll);
     const matching=list.filter(p=>!q||[p.id,p.name,p.category].join(' ').toLowerCase().includes(q));
     for(const p of matching.slice(0,80)){
       const row=el('div','pack-row'),meta=el('div','pack-meta');meta.append(el('strong','',p.name),el('small','',p.id+' · '+(p.installed?p.installedCount+' installed':p.total+' upstream')+' · '+(p.license||'unknown license')));
-      const b=el('button','pack-action',p.installed?'Update':p.eligible?'Install':'Restricted');b.type='button';b.disabled=!p.eligible;b.addEventListener('click',()=>copy('npx -y zeltra-mcp --assets install '+p.id));row.append(meta,b);results.append(row);
+      const b=el('button','pack-action',p.installed?'Update':p.eligible?'Install':'Restricted');b.type='button';b.dataset.packInstall=p.id;b.dataset.restricted=String(!p.eligible);b.disabled=!p.eligible||busy();b.addEventListener('click',()=>install(p.id));row.append(meta,b);results.append(row);
     }
+    renderJob();
     status.textContent=info.total.toLocaleString()+' installed components · '+matching.length+' collections'+(matching.length>80?' (refine search)':'');
   }
   async function refresh(){

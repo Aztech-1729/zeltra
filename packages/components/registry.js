@@ -1,6 +1,7 @@
 // Local lazy registry: indices contain names and provenance; vector bodies
 // are loaded only for selected packs, in a bounded LRU.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {CORE,componentSummary,searchEntries,exactComponent,resolveEntry} from './catalog.js';
@@ -15,14 +16,18 @@ export const PACKS={...COLLECTIONS,lobe:{name:'Lobe AI Icons',total:LOBE_SYMBOLS
 const readJSON=(file,max)=>{const stat=fs.lstatSync(file);if(!stat.isFile()||stat.size>max)throw Error('Invalid pack file size');return JSON.parse(fs.readFileSync(file,'utf8'));};
 const safeIndex=c=>c&&typeof c.id==='string'&&typeof c.name==='string'&&typeof c.category==='string'&&typeof c.source==='string'&&typeof c.license==='string'&&(!c.aliases||Array.isArray(c.aliases)&&c.aliases.length<=80&&c.aliases.every(x=>typeof x==='string'&&x.length<=160));
 export function createRegistry(root=PACK_ROOT()){
-  let signature='',metadata=[],installed=[],bodies=new Map(),combined=CORE;
+  let signature='',metadata=[],installed=[],bodies=new Map(),combined=CORE,bodyFiles=new Map();
   function refresh(){
     let files=[];try{files=fs.readdirSync(root).filter(x=>x.endsWith('.index.json')&&SAFE_PACK.test(x.slice(0,-11))).sort();}catch(e){if(e.code!=='ENOENT')throw e;}
     const sig=files.map(f=>{try{const s=fs.statSync(path.join(root,f));return f+':'+s.mtimeMs+':'+s.size;}catch{return f+':missing';}}).join('|');
     if(sig===signature)return;
-    signature=sig;metadata=[];installed=[];bodies.clear();
+    signature=sig;metadata=[];installed=[];bodies.clear();bodyFiles.clear();
     for(const file of files){
       try{const pack=file.slice(0,-11),d=readJSON(path.join(root,file),32*1024*1024);if(d.schema!==1||d.pack!==pack||!Array.isArray(d.entries)||d.entries.length>30000)continue;
+        const bodyFile=d.bodyFile||pack+'.icons.json';
+        if(d.bodyFile&&(typeof d.digest!=='string'||!/^[a-f0-9]{64}$/.test(d.digest)||bodyFile!==pack+'.icons.'+d.digest+'.json'))continue;
+        if(!fs.lstatSync(path.join(root,bodyFile)).isFile())continue;
+        bodyFiles.set(pack,{file:bodyFile,digest:d.digest});
         const entries=d.entries.filter(c=>safeIndex(c)&&c.id.startsWith(pack+':')).map(c=>({...c,pack}));metadata.push(...entries);installed.push({id:pack,name:d.name,total:entries.length,revision:d.revision,license:d.license,skipped:d.skipped||0,source:d.source});
       }catch{}
     }
@@ -32,7 +37,7 @@ export function createRegistry(root=PACK_ROOT()){
   function full(c){
     if(!c)return null;if(c.icon)return validateComponent(c)?c:null;
     if(!SAFE_PACK.test(c.pack))return null;
-    try{let pack=bodies.get(c.pack);if(!pack){const d=readJSON(path.join(root,c.pack+'.icons.json'),128*1024*1024);if(d.schema!==1||d.pack!==c.pack||!d.icons||typeof d.icons!=='object')return null;pack=d.icons;if(bodies.size>=3)bodies.delete(bodies.keys().next().value);bodies.set(c.pack,pack);}
+    try{let pack=bodies.get(c.pack);if(!pack){const ref=bodyFiles.get(c.pack);if(!ref)return null;const file=path.join(root,ref.file);const stat=fs.lstatSync(file);if(!stat.isFile()||stat.size>128*1024*1024)return null;const raw=fs.readFileSync(file,'utf8');if(ref.digest&&crypto.createHash('sha256').update(raw).digest('hex')!==ref.digest)return null;const d=JSON.parse(raw);if(d.schema!==1||d.pack!==c.pack||!d.icons||typeof d.icons!=='object')return null;pack=d.icons;if(bodies.size>=3)bodies.delete(bodies.keys().next().value);bodies.set(c.pack,pack);}
       const icon=Object.hasOwn(pack,c.id)?pack[c.id]:null;const result={...c,icon};return validateComponent(result)?result:null;
     }catch{return null;}
   }
