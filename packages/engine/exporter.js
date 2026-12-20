@@ -3,7 +3,7 @@ import {presentationSVG,isPresentation} from './presentation.js';
 import {orthogonalSVGPath} from './router.js';
 import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
-import { adaptFillForDark, adaptStrokeForDark, getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
+import { adaptFillForDark, adaptStrokeForDark, getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderEdgeLabel, renderNode, resolveEdgeLabelPosition, resolveInk } from './renderer.js';
 
 export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = true, showDiff=true } = {}) {
   const safeNodes=doc?.nodes||[],safeEdges=doc?.edges||[];
@@ -27,8 +27,9 @@ export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = tr
   const docEdges = doc.edges || [];
   const nodeMap = new Map(docNodes.map((n) => [n.id, n]));
   for (const n of docNodes.filter((x) => x.kind === 'frame')) renderNode(ctx, n, { isDark,showDiff });
-  for (const e of docEdges) renderEdge(ctx, e, nodeMap, { isDark,showDiff });
+  for (const e of docEdges) renderEdge(ctx, e, nodeMap, { isDark,showDiff,drawLabel:false });
   for (const n of docNodes.filter((x) => x.kind !== 'frame')) renderNode(ctx, n, { isDark,showDiff });
+  for (const e of docEdges) if (e.label) renderEdgeLabel(ctx, e, nodeMap, { isDark,showDiff });
   return canvas.toDataURL('image/png');
 }
 
@@ -69,12 +70,13 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
         ? ' stroke-dasharray="2 5"'
         : '';
 
+  const edgeLabelSVG = [];
   const edgeSVG = docEdges.map((e) => {
     const a = nodes.get(e.from);
     const z = nodes.get(e.to);
     if (!a || !z) return '';
     const g=getEdgeGeometry(e,nodes);if(!g)return '';
-    const {x1,y1,x2,y2,startAngle,endAngle,lx,ly}=g;
+    const {x1,y1,x2,y2,startAngle,endAngle}=g;
     const route=g.points?orthogonalSVGPath(g.points):g.routing==='straight'?'M '+x1+' '+y1+' L '+x2+' '+y2:'M '+x1+' '+y1+' C '+g.cx1+' '+g.cy1+' '+g.cx2+' '+g.cy2+' '+x2+' '+y2;
 
     const arrowParts = [];
@@ -84,20 +86,20 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
 
     const ink = stroke(e);
     const sw = esc(e.style?.strokeWidth ?? 2);
-    const labelColor = esc(palette[e.diff?.state] || (isDark ? '#cbd5e1' : '#334155'));
-    const pillFill = isDark ? '#0c1220' : '#fafaf9';
-    const pillOpacity = isDark ? '0.88' : '0.9';
-    const labelEl = e.label
-      ? (() => {
-          const pw = Math.max(20, Math.ceil(estimateWidth(e.label, 13, 600)) + 10);
-          return `<rect x="${lx - pw / 2}" y="${ly - 9}" width="${pw}" height="18" rx="6" fill="${pillFill}" fill-opacity="${pillOpacity}"/>` +
-            `<text x="${lx}" y="${ly}" fill="${labelColor}" font-size="13" font-family="system-ui, sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>`;
-        })()
-      : '';
+    const labelColor = esc(palette[e.diff?.state] || (isDark ? '#e2e8f0' : '#1e293b'));
+    const pillFill = isDark ? '#0c1220' : '#ffffff';
+    const pillStroke = esc(palette[e.diff?.state] || (isDark ? 'rgba(100,116,139,0.45)' : 'rgba(148,163,184,0.55)'));
+    if (e.label) {
+      const pw = Math.max(24, Math.ceil(estimateWidth(e.label, 13, 600)) + 14);
+      const pos = resolveEdgeLabelPosition(g, nodes, pw, 20);
+      edgeLabelSVG.push(
+        `<rect x="${pos.x - pw / 2}" y="${pos.y - 10}" width="${pw}" height="20" rx="6" fill="${pillFill}" fill-opacity="0.96" stroke="${pillStroke}" stroke-width="1"/>` +
+        `<text x="${pos.x}" y="${pos.y}" fill="${labelColor}" font-size="13" font-family="system-ui, sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>`
+      );
+    }
     return (
       `<g fill="none" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">` +
-      `<path d="${route}"${dash(e)}/>${arrowEl}</g>` +
-      labelEl
+      `<path d="${route}"${dash(e)}/>${arrowEl}</g>`
     );
   });
 
@@ -204,6 +206,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
     docNodes.filter((n) => n.kind === 'frame').map(nodeSVG).join('') +
     edgeSVG.join('') +
     docNodes.filter((n) => n.kind !== 'frame').map(nodeSVG).join('') +
+    edgeLabelSVG.join('') +
     `</g></svg>`
   );
 }

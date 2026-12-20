@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocument} from '../schema/index.js';
-import {getEdgeGeometry,hitTestEdge,exportToSVG,orthogonalSVGPath,polylineGeometry,routeOrthogonal} from './index.js';
+import {getEdgeGeometry,hitTestEdge,exportToSVG,orthogonalSVGPath,polylineGeometry,resolveEdgeLabelPosition,routeOrthogonal} from './index.js';
 import {contrastInk,estimateWidth,textBox} from './typography.js';
 const doc=createDocument({nodes:[{id:'a',x:0,y:0,w:100,h:80},{id:'b',x:400,y:0,w:100,h:80},{id:'obstacle',x:200,y:-20,w:80,h:120}],edges:[{id:'e',from:'a',to:'b',routing:'elbow',fromPort:'east',toPort:'west'}]});
 const map=()=>new Map(doc.nodes.map(n=>[n.id,n]));
@@ -34,4 +34,24 @@ test('router and typography guard degenerate coordinates and translucent fills',
   assert.equal(contrastInk('#0f172a80',true),'#ffffff');
   assert.equal(contrastInk('rgba(255, 255, 255, 0.9)',true),'#111827');
   assert.equal(contrastInk('rgba(15.5, 23.2, 42.1, 0.95)',false),'#ffffff');
+});
+test('edge labels avoid overlapping cards and render above foreground nodes and connector lines in SVG',()=>{
+  const overlapDoc=createDocument({
+    nodes:[
+      {id:'src',x:0,y:0,w:180,h:90,label:'SHA256 Signed Releases'},
+      {id:'dst',x:220,y:0,w:180,h:90,label:'Daemon'},
+      {id:'blocker',x:150,y:-10,w:120,h:110,label:'Card'}
+    ],
+    edges:[{id:'e1',from:'src',to:'dst',label:'single binary',routing:'straight'}]
+  });
+  const nmap=new Map(overlapDoc.nodes.map(n=>[n.id,n]));
+  const g=getEdgeGeometry(overlapDoc.edges[0],nmap);
+  const pos=resolveEdgeLabelPosition(g,nmap,96,20);
+  const b=overlapDoc.nodes[2];
+  const overlaps=pos.x+48>b.x&&pos.x-48<b.x+b.w&&pos.y+10>b.y&&pos.y-10<b.y+b.h;
+  assert.equal(overlaps,false);
+  const svg=exportToSVG(overlapDoc);
+  const cardIdx=svg.indexOf('SHA256');
+  const lblIdx=svg.indexOf('single binary');
+  assert.ok(cardIdx>-1&&lblIdx>cardIdx,'edge label must render above foreground nodes');
 });

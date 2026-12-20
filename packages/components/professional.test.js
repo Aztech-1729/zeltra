@@ -77,11 +77,11 @@ test('SVG export clips presentation stripe inside rounded card corners and rende
   assert.match(darkSvg,/<g clip-path="url\(#zcp-[0-9a-f]+\)">/);
   assert.ok(!darkSvg.includes('fill="#e8f6ee"'),'cylinder light fill should adapt in dark SVG');
   assert.ok(darkSvg.includes('fill="#fef08a"'),'sticky should stay yellow');
-  assert.ok(darkSvg.includes('fill="#0c1220" fill-opacity="0.88"'),'edge label should have dark contrast pill');
+  assert.ok(darkSvg.includes('fill="#0c1220" fill-opacity="0.96"'),'edge label should have dark contrast pill');
   assert.ok(darkSvg.includes('#a5b4fc'),'transparent frame label should use light indigo on dark SVG');
   const lightSvg=exportToSVG(doc,{isDark:false,showDiff:false});
   assert.ok(lightSvg.includes('fill="#e8f6ee"'),'cylinder keeps light fill in light SVG');
-  assert.ok(lightSvg.includes('fill="#fafaf9" fill-opacity="0.9"'),'edge label should have light contrast pill');
+  assert.ok(lightSvg.includes('fill="#ffffff" fill-opacity="0.96"'),'edge label should have light contrast pill');
   assert.doesNotThrow(()=>exportToSVG({},{showDiff:false}));
   const darkDiamond=professionalNode({id:'dm_dark',kind:'diamond',label:'OK?'},{theme:'dark'});
   assert.equal(darkDiamond.style.fill,'#182437');
