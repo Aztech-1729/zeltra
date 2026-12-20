@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Open-source Git + Live Multi-Agent Whiteboard built from scratch for humans and AI agents.</strong><br/>
-  Zero <code>.excalidraw</code> baggage. Zero API keys. no third-party executable rendering imports. One lean <code>.zeltra.json</code> format.
+  Zero <code>.excalidraw</code> baggage. Zero API keys. Zero third-party executable rendering imports. One lean <code>.zeltra.json</code> format.
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@ Existing AI whiteboard tools split into two broken halves:
 ---
 
 ### 1. Live Multi-Agent Cursors & Choreographies
-Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide across the canvas simultaneously with fading motion trails — drawing shapes, connectors, and sticky notes live at `1x / 3x / Instant` speed.
+Watch named AI cursors (**Planner**, **Architect**, **Reviewer**) glide smoothly at 60fps via `requestAnimationFrame` lerp interpolation with glowing tapered fading motion trails, pulse rings, and live name badges — crisp at any zoom (`12%–400%`) and synced across every open browser window with `liveCursors` replay (`30s` TTL, cap `64`).
 
 <p align="center">
   <img src="docs/images/demo-live-agents.gif" alt="Zeltra Live Multi-Agent Choreography Animation" width="100%" />
@@ -63,8 +63,8 @@ Loop around any component with the red **Circle-to-Edit (`C`)** lasso, attach an
   <img src="docs/images/demo-circle-replay.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
 </p>
 
-### 4. Full Offline Whiteboard Editor (`v0.2.0`)
-Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order, Group/Ungroup, Lock/Unlock, Delete), **image paste & drag-drop**, **15 drawing tools** (`Select`, `Pan`, `Rectangle`, `Diamond`, `Ellipse`, `Cylinder`, `Sticky`, `Frame`, `Arrow`, `Line`, `Freehand Pen`, `Text`, `Image`, `Circle-to-Edit`, `Eraser`), floating **Properties Inspector**, **8-handle resize**, **Undo/Redo**, **Snap-to-Grid**, **Command Palette (`Ctrl+K`)**, and **Keyboard Shortcuts (`?`)** — all offline with zero external CDNs.
+### 4. Full Offline Whiteboard Editor (`v0.4.1`)
+Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order, Group/Ungroup, Lock/Unlock, Delete), **image paste & drag-drop**, **15 drawing tools** (`Select`, `Pan`, `Rectangle`, `Diamond`, `Ellipse`, `Cylinder`, `Sticky`, `Frame`, `Arrow`, `Line`, `Freehand Pen`, `Text`, `Image`, `Circle-to-Edit`, `Eraser`), floating **Properties Inspector**, **8-handle resize**, **Undo/Redo**, **Snap-to-Grid**, **Command Palette (`Ctrl+K`)**, **Keyboard Shortcuts (`?`)**, dark/light obsidian parity (including DB cylinders, SVG `<clipPath>` rounded cards, frames & edge pills), and a responsive zero-overlap HUD (`760px–1440px`) — all offline with zero external CDNs.
 
 ---
 
@@ -73,10 +73,10 @@ Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order
 Requires **Node.js >= 20** — zero dependencies, zero API keys.
 
 ```bash
-npx -y zeltra-mcp --serve
+npx -y zeltra-mcp@0.4.1 --serve
 ```
 
-Open **`http://127.0.0.1:4477`** in your browser.
+Open **`http://127.0.0.1:4477`** in your browser. (Also available on GitHub Packages as `@aztech-1729/zeltra-mcp@0.4.1` and VS Code extension `zeltra-local-0.4.1.vsix` on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest).)
 
 ### Run From Source
 
@@ -105,7 +105,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 }
 ```
 
-### Exposed MCP Tools
+### Exposed MCP Tools (22 total)
 | Tool | Description |
 | :--- | :--- |
 | `get_board` | Read the full `.zeltra.json` document (`nodes`, `edges`, `agents`, `spatialPrompts`) |
@@ -127,7 +127,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `get_project_plan` | Read plan progress, dependencies, evidence and task versions. |
 | `update_task_status` | Record agent-reported task status on an accepted plan. |
 | `export_project_plan` | Export the checklist as Markdown or JSON. |
-| `show_workspace` | Return the live canvas URL (`http://127.0.0.1:4477/`) and optionally open a floating Chromium/Chrome/Edge app window directly on screen. |
+| `show_workspace` | Return the live canvas URL (`http://127.0.0.1:4477/`) and optionally open a floating Chromium/Chrome/Edge app window (reuses already-open windows unless `forceNewWindow: true`). |
 | `propose_typed_diagram` | Propose editable sequence, ERD, UML, BPMN-inspired or C4 views. |
 | `refine_diagram` | Preview or propose visual quality refinement. |
 
@@ -202,7 +202,7 @@ Example arguments to `propose_diagram`:
 
 The dependency-free layout uses layers and deterministic placement (including cycles); it is not ELK or a full obstacle-avoiding router. Twelve starter diagrams cover common workflows, not full UML/BPMN execution or all proprietary stencil formats. Mermaid/Excalidraw interchange remains lossy for semantic branding; use native JSON for complete fidelity. For security, imported SVG is parsed through a restricted static vector grammar; scripts, external resources, event handlers, gradients and other unsupported constructs are not executed.
 
-**Upgrade note:** this development branch uses bridge protocol v5. Stop any old v3/v4 owner before launching it. Existing boards and legacy asset packs remain readable.
+**Upgrade note:** Zeltra `v0.4.1` uses **bridge protocol v5**. Stop any older pre-v5 owner process before launching it. Existing boards and legacy asset packs remain readable; incompatible running services are rejected rather than silently sharing weaker capabilities.
 
 ### Reusable Agent Skill (`SKILL.md`)
 Copy [`skills/zeltra/SKILL.md`](skills/zeltra/SKILL.md) into any Agent Skills-compatible directory:
@@ -216,9 +216,9 @@ The bridge binds only to loopback. Browser sessions and local MCP processes shar
 
 The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` for a foreground bridge, or start an MCP client (it starts a detached bridge when needed). Clients rediscover the bridge before tool calls and recover it on demand. A second process does not create a divergent board. If a write fails after sending, inspect the board before retrying. Detached bridges remain active after MCP exits; stop the owner process explicitly.
 
-Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. Independent changes merge against a known common revision; overlapping fields, conflicting pending reviews, or broken graph references still require an explicit choice. Imported legacy local boards may require an explicit choice on first connection.
+Browser drafts use optimistic revision checks with `Cache-Control: no-store, no-cache, must-revalidate` so tabs never serve stale bundles. On focus/reconnect, clients send `sync_request` over WebSocket to stay locked to the authoritative bridge state, receive replayed active AI cursors (`liveCursors`, 30s TTL, cap 64), and debounce `autoAcceptAI` to prevent cross-window races. A conflict never silently overwrites local edits: the visible `#conflict-bar` (and Menu) lets you click **Save Draft**, **Push Draft**, or **Load Live Board**, and legacy offline drafts are auto-backed up. Independent changes merge against a known common revision; overlapping fields, conflicting pending reviews, or broken graph references still require an explicit choice.
 
-The interface uses system font fallbacks and no remote scripts. SVG export uses clean vector geometry, not pixel-identical hand-drawn ink.
+The interface uses system font fallbacks and no remote scripts. SVG export uses clean vector geometry with `<clipPath>` rounded cards, frame and edge pill parity, and `adaptFillForDark`/`adaptStrokeForDark` obsidian cylinder adaptation matching Canvas rendering.
 
 ### Browser Automation API (`window.ZeltraAI`)
 ```js
@@ -268,13 +268,17 @@ window.ZeltraAI.exportSVG();
 ```text
 zeltra/
 ├── .github/workflows/
-│   ├── ci.yml                       # Node 20 & 22 unit + MCP stdio CI
+│   ├── ci.yml                       # 7/7 CI jobs: browser + Node 20/22 (Ubuntu/macOS/Windows)
 │   └── publish-github-packages.yml  # Auto-publish @aztech-1729/zeltra-mcp on release
 ├── packages/
 │   ├── schema/                      # @zeltra/schema — .zeltra.json v1.0 types & validator
-│   ├── engine/                      # @zeltra/engine — Canvas 2D renderer, diffs, choreographies, replay
-│   ├── web/                         # Full-screen Zeltra UI (dark/light, Diffs, Circle-to-Edit, Scrubber)
-│   └── mcp-server/                  # zeltra-mcp — zero-dep stdio MCP server + WebSocket bridge
+│   ├── engine/                      # @zeltra/engine — Canvas 2D renderer, diffs, SVG export, replay
+│   ├── components/                  # Offline catalog (590,479 icons / 296 collections) & compilers
+│   ├── web/                         # Full-screen Zeltra UI (dark/light, Diffs, Plans, Scrubber)
+│   └── mcp-server/                  # zeltra-mcp — zero-dep stdio MCP server + WebSocket bridge (v5)
+├── extensions/vscode/               # VS Code extension (zeltra-local-0.4.1.vsix)
+├── skills/zeltra/SKILL.md           # Reusable Agent Skill definition
+├── benchmarks/                      # Reproducible diagram & large-board benchmarks
 ├── scripts/live-agent-demo.js       # External WebSocket live-agent demo
 ├── docs/images/                     # Live animated GIF demos
 ├── CHANGELOG.md
@@ -303,15 +307,15 @@ For an opt-in semantic merge driver, install `zeltra-mcp` on PATH, add `*.zeltra
 
 Import `.mmd`, `.mermaid`, `.excalidraw` and `.zeltra.json` using the board Menu, or export Mermaid and Excalidraw from the export dialog. Supported Mermaid subset: flowchart/graph, simple nodes and directed arrows with optional labels. Excalidraw v2 supports rectangles, ellipses, diamonds, text, freedraw and bound arrows. Unsupported imports report errors/warnings; nonportable shapes export as basic rectangles and the formats do not retain review metadata, exact styling or replay history. Keep `.zeltra.json` for lossless native backups.
 
-## VS Code extension preview
+## VS Code extension
 
-See [extensions/vscode](extensions/vscode/README.md) for local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
+See [extensions/vscode](extensions/vscode/README.md) for `zeltra-local-0.4.1.vsix` (available on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest)) and local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
 
 ## Verification and protected branches
 
-`npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
+`npm test` runs all **73/73** unit and Git integration tests; `npm run test:packed` installs and runs the actual locally built tarball. CI runs **7/7** jobs: Playwright Chromium synchronization/restart/conflict tests (`browser`) plus Node `20` & `22` across Ubuntu, macOS, and Windows. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies.
 
-**Upgrade note:** this development branch uses bridge protocol v5. Stop any existing v0.1.x/v0.2.x/v0.3.0 owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
+**Upgrade note:** Zeltra `v0.4.1` uses bridge protocol **v5** (human-only `resolve_diff` HTTP `403`, `/workspace.html` removed → `404`). Stop any pre-v5 owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
 
 ## Studio hardening
 
@@ -319,13 +323,13 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 - MCP `suggest_components` accepts `nodeId` for contextual suggestions. `propose_diagram_diff` accepts `editEdges: [{id,updates}]` and `deleteEdgeIds: [id]`. Supported connector edits: label, routing, ports, arrowheads and style; rewire via delete + add. Pending connectors cannot be changed until reviewed.
 - Elbow connectors use bounded obstacle-aware orthogonal routing, with shared Canvas/SVG/hit-test geometry. Dense or overlapping obstacles can force a fallback; the router is not an exhaustive graph optimizer.
 - Pack downloads run in a separate child process, one job at a time, only through the local browser UI after confirmation. CLI and MCP remain available; agents cannot start downloads. Content-addressed pack files protect a previous installation against partial writes; cancellation leaves completed collections installed. Older generations remain on disk until pack removal.
-- `npm run test:assets-online` exercises real upstream downloads. `npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77` verifies the public release and executes the installed package. `zeltra-mcp --version` reports the package version.
+- `npm run test:assets-online` exercises real upstream downloads. `npm run test:public-npm -- 0.4.1 19838ee7d224ecc1bbdece8893f67c5e00fbba0a` verifies the public `zeltra-mcp@0.4.1` release and executes the installed package. `zeltra-mcp --version` reports `0.4.1`.
 
 ## Professional diagram compiler
 Zeltra's default agent output is now editable presentation cards, not sketch-style shapes. Use `propose_diagram` with a title, subtitle, kicker, optional footer, and semantic node fields `title`, `body`, `eyebrow`, `role` and `component`. It automatically sizes text, compares directional layouts, places deliverables/notes, and returns a quality report. The existing visual review workflow remains mandatory. Older standalone agent graph batches are automatically styled and laid out; use `layout:"manual"` to retain coordinates or `design:"sketch"` to retain the sketch aesthetic. Explicit semantic diamonds and cylinders remain shapes. The Studio **Polish diagram** action restyles and arranges committed unlocked elements with undo. Use light/dark clean exports with optional review markings. The layout and QA pipeline is deterministic and offline, not an external LLM swarm; dense or unusual diagrams may still need human adjustment. See `packages/components/professional-fixture.js` for the reference composition and `professional.test.js` for regression criteria.
 
 ## Complete compressed native library — one install
-The published `npx -y zeltra-mcp --serve` package contains a **lossless compressed archive of all 590,479 supported native icon entries across 296 eligible collections**, plus the 196 curated core components. Iconify 2.2.572 and Lobe 1.107.0 are pinned *build-time* data inputs only. The published package has zero external runtime dependencies, no first-run asset downloads, and no decompression of the whole catalog to disk. Normal installation needs only the single Zeltra tarball.
+The published `npx -y zeltra-mcp@0.4.1 --serve` package contains a **lossless seekable Brotli-compressed archive of all 590,479 supported native icon entries across 296 collections** (`850.3 MB → 94.2 MB`, **88.92%** smaller), plus the 196 curated core components. Iconify 2.2.572 and Lobe 1.107.0 are pinned *build-time* data inputs only. The published package has zero external runtime dependencies, no API keys, no first-run asset downloads, and no decompression of the whole catalog to disk. Normal installation needs only the single Zeltra tarball.
 
 - Exact stable IDs, aliases, transformations, canonical vector geometry, source revision and license metadata are preserved. Identical geometry is deduplicated within each collection.
 - The compressed searchable name index loads once. Independently Brotli-compressed blocks are read by offset; the runtime caches at most 24 decoded blocks with an estimated 8 MiB cache budget. This budget applies to vector blocks, not total process memory.
@@ -339,7 +343,7 @@ Previously downloaded copies of included collections no longer hide the fuller n
 
 ## Live canvas-only workflow (Floating Browser Window)
 
-Everything in Zeltra — diagrams, project plans, task statuses, evidence, visual diffs, live AI cursors, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page is opened.
+Everything in Zeltra — diagrams, project plans (up to **24 phases / 200 tasks** with dependencies & evidence), task statuses, visual diffs, live AI cursors, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. `/workspace.html` has been removed (`404`); no separate HTML checklist page is opened.
 
 Ask an agent: **"Create a complete project plan in Zeltra, open the live canvas window on my screen, and mark each task done only after verifying its acceptance criteria."**
 
@@ -359,7 +363,7 @@ The agent should call `propose_project_plan`, then `show_workspace` with `openBr
 }
 ```
 
-`show_workspace({planId:"plan:launch",view:"plan",openBrowser:true})` launches a floating frameless browser app window (`--app=http://127.0.0.1:4477/?planId=plan%3Alaunch`, falling back to the OS default browser if no Chromium browser is found) and focuses the plan right on the live canvas. Set `ZELTRA_DISABLE_BROWSER_OPEN=1` to disable automatic launching.
+`show_workspace({planId:"plan:launch",view:"plan",openBrowser:true})` focuses an already-open Zeltra canvas window (or launches a floating frameless `--app=http://127.0.0.1:4477/?planId=plan%3Alaunch` Chromium/Chrome/Edge window unless `forceNewWindow: true` is passed, falling back to the OS default browser if no Chromium browser is found). Set `ZELTRA_DISABLE_BROWSER_OPEN=1` to disable automatic launching.
 
 Review the proposed plan directly on the editable canvas. Once committed, call `get_project_plan({planId:"plan:launch"})` to read the current task versions. After actually verifying the work, call:
 
@@ -379,7 +383,7 @@ Click the **Plans** button on the left Studio rail anytime to zoom straight to y
 
 ### Specialized diagram compiler
 
-`propose_typed_diagram` accepts `diagramType` (sequence, erd, uml, bpmn or c4), a unique `diagramId`, title, and the relevant structured fields. See [benchmark fixtures](packages/components/typed-fixtures.js) for working examples. Sequence diagrams support participants, ordered messages and lifelines; ERD supports fields and labeled cardinalities; UML supports class fields/methods and labeled relations; BPMN-inspired views support lanes, start/end/task/gateway and flows; C4 supports labeled element types and technology. These are editable visual subsets, not full formal notations or BPMN execution. `refine_diagram` previews quality and layout changes; `apply:true` makes a proposal. Fixed plan and specialized geometry is excluded from generic auto-layout.
+`propose_typed_diagram` accepts `diagramType` (`sequence`, `erd`, `uml`, `bpmn`, or `c4`), a unique `diagramId`, title, and the relevant structured fields. Sequence messages strip existing leading step prefixes to prevent double-numbering, and all typed views adapt cleanly to dark and light canvases. See [benchmark fixtures](packages/components/typed-fixtures.js) for working examples. Sequence diagrams support participants, ordered messages and lifelines; ERD supports fields and labeled cardinalities; UML supports class fields/methods and labeled relations; BPMN-inspired views support lanes, start/end/task/gateway and flows; C4 supports labeled element types and technology. These are editable visual subsets, not full formal notations or BPMN execution. `refine_diagram` previews quality and layout changes; `apply:true` makes a proposal. Fixed plan and specialized geometry is excluded from generic auto-layout.
 
 ### Live repository architecture
 

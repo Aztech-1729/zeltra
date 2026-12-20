@@ -3,9 +3,9 @@ name: zeltra
 description: Create live project checklists, report verified task progress, present workspace views, draw, review, and version-control architecture diagrams on a live local Zeltra whiteboard via MCP (zeltra-mcp). Use when the user asks to visualize a system, propose visual PR-style diagram diffs, respond to Circle-to-Edit spatial prompts, move live AI agent cursors, export diagrams (.zeltra.json, SVG, Mermaid, Excalidraw), or commit architecture snapshots to Git.
 ---
 
-# Zeltra — Live Multi-Agent Whiteboard Skill
+# Zeltra v0.4.1 — Live Multi-Agent Whiteboard Skill
 
-Use this skill to collaborate with the user on **Zeltra**, an open-source (MIT), zero-dependency, offline-first whiteboard backed by the local `zeltra-mcp` server (`http://127.0.0.1:4477`).
+Use this skill to collaborate with the user on **Zeltra v0.4.1**, an open-source (MIT), zero-dependency, offline-first whiteboard backed by the local `zeltra-mcp@0.4.1` server (`http://127.0.0.1:4477`, **bridge protocol v5**, **22 MCP tools**, **590,479 offline icons / 296 collections** compressed from `850.3 MB → 94.2 MB`).
 
 ## Setup (No API Keys Required)
 
@@ -13,7 +13,7 @@ Requires **Node.js 20+**.
 
 1. Start the local whiteboard UI & loopback bridge:
    ```bash
-   npx -y zeltra-mcp --serve
+   npx -y zeltra-mcp@0.4.1 --serve
    ```
 2. Register the MCP server in Claude Code, Codex, Cursor, Windsurf, or Gemini CLI:
    ```json
@@ -21,41 +21,41 @@ Requires **Node.js 20+**.
      "mcpServers": {
        "zeltra": {
          "command": "npx",
-         "args": ["-y", "zeltra-mcp"]
+         "args": ["-y", "zeltra-mcp@0.4.1"]
        }
      }
    }
    ```
    Or via Claude Code CLI:
    ```bash
-   claude mcp add zeltra -- npx -y zeltra-mcp
+   claude mcp add zeltra -- npx -y zeltra-mcp@0.4.1
    ```
 
-## Available MCP Tools
+## Available MCP Tools (22 Tools)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `get_board` | Read the full `.zeltra.json` document (`nodes`, `edges`, `agents`, `spatialPrompts`, `history`). |
 | `get_circled_context` | Retrieve pending **Circle-to-Edit** lasso prompts and the exact enclosed target nodes. |
-| `propose_diagram_diff` | Propose adding, editing, or deleting nodes/edges as visual diffs (green `+ ADDED`, amber `~ MODIFIED`, red `− REMOVED`) with a clear `reason` and optional `diffGroupId`. |
-| `move_agent_cursor` | Stream live named cursor movement (`agt_planner`, `agt_arch`, `agt_reviewer`) over the local WebSocket bridge. |
+| `propose_diagram_diff` | Propose adding, editing, or deleting nodes/edges (including `editEdges`/`deleteEdgeIds`) as visual diffs (green `+ ADDED`, amber `~ MODIFIED`, red `− REMOVED`) with a clear `reason` and optional `diffGroupId`. |
+| `move_agent_cursor` | Stream smooth 60fps named cursor movement (`agt_planner`, `agt_arch`, `agt_reviewer`) over the local WebSocket bridge (with `liveCursors` replay). |
 | `resolve_diff` | Status check only — **human review is required in the browser UI** (returns HTTP `403` for agents). |
-| `export_board` | Export the current board as `.zeltra.json` or SVG vector markup. |
-| `search_components` | Search installed components by name, category, or pack. |
+| `export_board` | Export the current board as `.zeltra.json` or SVG vector markup (`theme`, `showDiff`). |
+| `search_components` | Search 590,479 native compressed components by name, category, or pack. |
 | `resolve_components` | Resolve names/aliases to stable component IDs; handle ambiguous matches. |
 | `get_component` | Read a portable component snapshot, style, ports and provenance. |
 | `list_component_packs` | Discover included compressed collections and custom local packs. |
-| `propose_diagram` | Propose a complete graph or starter template for human review. |
-| `auto_layout` | Preview or propose layered layout changes. |
-| `validate_diagram` | Inspect overlaps, invalid geometry, unsafe vectors and dangling edges. |
-| `suggest_components` | Suggest matching installed components without guessing unknown brands. |
+| `propose_diagram` | Propose a complete editorial/branded graph or starter template for human review. |
+| `auto_layout` | Preview or propose layered layout changes (`polish:true` optional). |
+| `validate_diagram` | Inspect overlaps, overflow, invalid geometry, unsafe vectors and dangling edges. |
+| `suggest_components` | Suggest matching installed components or contextual additions for a `nodeId` without guessing unknown brands. |
 | `search_templates` | Find editable starter diagrams. |
 | `propose_project_plan` | Propose native phases and tasks with dependencies and acceptance criteria. |
 | `get_project_plan` | Read plan progress, dependencies, evidence and task versions. |
-| `update_task_status` | Record agent-reported task status on an accepted plan. |
+| `update_task_status` | Record agent-reported task status (`todo`/`in_progress`/`blocked`/`done`) on an accepted plan. |
 | `export_project_plan` | Export the checklist as Markdown or JSON. |
-| `show_workspace` | Return the live canvas URL (`http://127.0.0.1:4477/`) and optionally open a floating Chromium/Chrome/Edge app window directly on screen. |
-| `propose_typed_diagram` | Propose editable sequence, ERD, UML, BPMN-inspired or C4 views. |
+| `show_workspace` | Return the live canvas URL (`http://127.0.0.1:4477/`) and focus an open window or launch a floating Chromium/Chrome/Edge `--app` window (`openBrowser:true`, optional `forceNewWindow:true`). |
+| `propose_typed_diagram` | Propose editable `sequence` (single-numbered), `erd`, `uml`, `bpmn`-inspired, or `c4` views. |
 | `refine_diagram` | Preview or propose visual quality refinement. |
 
 ## Core Workflows
@@ -94,6 +94,8 @@ When the user asks to version-control or map a local repository:
 - Import/export **Mermaid** (`.mmd`, `.mermaid`), **Excalidraw v2** (`.excalidraw`), lossless **`.zeltra.json`**, **SVG**, **2× PNG**, and **WebM** replay video directly in the browser UI.
 - **Repository:** https://github.com/Aztech-1729/zeltra
 - **npm:** https://www.npmjs.com/package/zeltra-mcp
+- **GitHub Releases:** https://github.com/Aztech-1729/zeltra/releases (`zeltra-local-0.4.1.vsix`)
+- **Tests:** `73/73` unit & integration tests passing (`npm test`)
 - **License:** MIT
 
 ### Connector review and contextual suggestions
@@ -108,11 +110,11 @@ All eligible and compatible indexed collections are installed with the package. 
 
 ## Live canvas-only workflow (Floating Browser Window)
 
-Everything in Zeltra — diagrams, project plans, task statuses, evidence, visual diffs, live AI cursors, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page is opened.
+Everything in Zeltra v0.4.1 — diagrams, project plans, task statuses, evidence, visual diffs, 60fps smooth AI cursors (with `liveCursors` replay), multi-window sync (`sync_request`, `#conflict-bar` with **Save Draft / Push Draft / Load Live Board**, `no-store` caching), dark-mode obsidian cylinders, SVG `<clipPath>` rounded cards, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page exists.
 
 Ask an agent: **"Create a complete project plan in Zeltra, open the live canvas window on my screen, and mark each task done only after verifying its acceptance criteria."**
 
-Call `propose_project_plan`, then `show_workspace({ planId, view: "plan", openBrowser: true })` to pop open a sleek floating **Chromium / Chrome / Edge `--app` window** straight onto the user's screen pointed at `http://127.0.0.1:4477/?planId=...`. Subsequent status refreshes leave `openBrowser: false`.
+Call `propose_project_plan`, then `show_workspace({ planId, view: "plan", openBrowser: true })` to focus an open canvas window or pop open a sleek floating **Chromium / Chrome / Edge `--app` window** straight onto the user's screen pointed at `http://127.0.0.1:4477/?planId=...` (pass `forceNewWindow: true` only when a second window is explicitly requested). Subsequent status refreshes leave `openBrowser: false`.
 
 Review the proposed plan on the editable canvas. Once committed, call `get_project_plan` to read current task versions and `update_task_status` with real verification evidence. Prerequisites must be complete, `done`/`blocked` require evidence, and stale versions are rejected. Click **Plans** on the left Studio rail anytime to zoom straight to your plan cards on the canvas.
 

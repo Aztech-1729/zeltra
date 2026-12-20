@@ -40,7 +40,7 @@ jobs:
 
       - name: Verify public npm release baseline
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
-        run: npm run test:public-npm -- 0.3.0 efc85f2d15cce2601e3f6029c0190205646e2c77
+        run: npm run test:public-npm -- 0.4.1 19838ee7d224ecc1bbdece8893f67c5e00fbba0a
 
       - name: Install pinned build-only artwork and license data
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
