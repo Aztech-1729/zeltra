@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "zeltra-mcp": "./bin/zeltra-mcp.js"
+    "zeltra-mcp": "bin/zeltra-mcp.js"
   },
   "files": [
     "bin/",
@@ -16,7 +16,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Aztech-1729/zeltra.git",
+    "url": "git+https://github.com/Aztech-1729/zeltra.git",
     "directory": "packages/mcp-server"
   },
   "homepage": "https://github.com/Aztech-1729/zeltra#readme",
