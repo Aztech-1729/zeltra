@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const MAX_BYTES = 8 * 1024 * 1024;
-const MAGIC='zeltra-bridge-v1';
+const MAGIC='zeltra-bridge-v2';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const safeJson=(s)=>{try{return JSON.parse(s);}catch{throw fail('Invalid JSON');}};
@@ -90,7 +90,8 @@ export async function discoverBridge(port){
   const r=await fetch('http://127.0.0.1:'+port+'/api/session',{signal:AbortSignal.timeout(1500)});
   if(!r.ok)throw Error('Session unavailable');
   const s=await r.json();
-  if(s.service!==MAGIC||typeof s.token!=='string'||s.port!==port)throw Error('Unrecognized bridge');
+  if(s.service!==MAGIC||typeof s.token!=='string'||s.port!==port)
+    throw Object.assign(new Error('Incompatible service on port '+port+'. Stop the old Zeltra bridge before starting this version.'),{code:'ZELTRA_INCOMPATIBLE'});
   return s;
 }
 

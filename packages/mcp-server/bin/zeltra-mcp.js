@@ -151,7 +151,7 @@ async function connect() {
     let last;
     for (let i=0;i<20;i++) {
       try { session=await discoverBridge(PORT); return; }
-      catch (e) { last=e; await new Promise(r=>setTimeout(r,100)); }
+      catch (e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; last=e; await new Promise(r=>setTimeout(r,100)); }
     }
     throw new Error('Port '+PORT+' is occupied by an unavailable or incompatible bridge: '+last?.message);
   }
@@ -161,7 +161,7 @@ async function connect() {
 // smoke/test instance remains in-process and is closed on EOF.
 async function ensureSession() {
   if (PORT===0) { if (!session) await connect(); return session; }
-  try { return await discoverBridge(PORT); } catch {}
+  try { return await discoverBridge(PORT); } catch(e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; }
   const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'--serve'],{
     detached:true,stdio:'ignore',windowsHide:true,env:process.env
   });
@@ -170,7 +170,7 @@ async function ensureSession() {
   for(let i=0;i<50;i++){
     if(spawnError)throw spawnError;
     try { return await discoverBridge(PORT); }
-    catch { await new Promise(r=>setTimeout(r,100)); }
+    catch(e) { if(e.code==='ZELTRA_INCOMPATIBLE')throw e; await new Promise(r=>setTimeout(r,100)); }
   }
   throw new Error('Unable to start or discover Zeltra. Check the port and state file; run --serve to see startup errors.');
 }

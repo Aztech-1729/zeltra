@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
+import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -52,4 +54,42 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     const restored=await (await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token}})).json();
     assert.equal(restored.revision,1);assert.equal(restored.storeId,snapshot.storeId);assert.equal(restored.doc.nodes[0].id,'a');
   }finally{b.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('independent stdio sessions share a detached owner and recover it after exit',{timeout:60000},async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-recovery-'));
+  const socket=net.createServer();
+  await new Promise((resolve,reject)=>socket.once('error',reject).listen(0,'127.0.0.1',resolve));
+  const port=socket.address().port;
+  await new Promise(resolve=>socket.close(resolve));
+  const env={...process.env,ZELTRA_PORT:String(port),ZELTRA_STATE_FILE:path.join(dir,'state.json')};
+  const cli=fileURLToPath(new URL('./bin/zeltra-mcp.js',import.meta.url));
+  function invoke(name,args={}){
+    const input=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})+'\n';
+    const p=spawnSync(process.execPath,[cli],{env,input,encoding:'utf8',timeout:20000,windowsHide:true});
+    assert.equal(p.status,0,p.stderr||p.error?.message);
+    const response=JSON.parse(p.stdout.trim()).result;
+    assert.equal(response.isError,undefined,response.content?.[0]?.text);
+    return JSON.parse(response.content[0].text);
+  }
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  let owner;
+  try{
+    invoke('get_board');
+    owner=await discoverBridge(port);assert.ok(Number.isInteger(owner.ownerPid));
+    invoke('propose_diagram_diff',{addNodes:[{id:'restart_regression',label:'Retained across clients'}]});
+    assert.ok(invoke('get_board').nodes.some(n=>n.id==='restart_regression'));
+    assert.equal((await discoverBridge(port)).ownerPid,owner.ownerPid);
+    process.kill(owner.ownerPid);owner=null;
+    for(let i=0;i<50;i++){try{await discoverBridge(port);}catch{break;}await sleep(100);}
+    assert.ok(invoke('get_board').nodes.some(n=>n.id==='restart_regression'));
+    owner=await discoverBridge(port);
+    assert.ok(Number.isInteger(owner.ownerPid));
+  }finally{
+    try{owner=await discoverBridge(port);}catch{}
+    if(owner)try{process.kill(owner.ownerPid);}catch{}
+    for(let i=0;i<30;i++){try{await discoverBridge(port);}catch{break;}await sleep(100);}
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
 });

@@ -212,3 +212,5 @@ See [extensions/vscode](extensions/vscode/README.md) for local Extension Develop
 ## Verification and protected branches
 
 `npm test` runs the unit and Git integration suite; `npm run test:packed` installs and runs the actual locally built tarball. CI also runs Playwright Chromium synchronization/restart/conflict tests and extension syntax checks. For GitHub repository settings, enable a main-branch ruleset requiring pull requests and the six matrix checks plus the `browser` check, prevent force-push and deletion, and allow maintainers to bypass only for emergencies. Apply after the first successful new CI run. Repository settings are not changed by this PR.
+
+**Upgrade note:** the v0.2 preview uses bridge protocol v2. Stop any existing v0.1.x owner process before upgrading. The persisted board file remains compatible; incompatible running services are rejected rather than silently sharing their weaker capabilities.
