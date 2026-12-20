@@ -1,0 +1,37 @@
+name: Publish to GitHub Packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-gpr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@aztech-1729'
+
+      - name: Publish @aztech-1729/zeltra-mcp to GitHub Packages
+        run: |
+          node -e '
+            import fs from "node:fs";
+            const p = "packages/mcp-server/package.json";
+            const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+            pkg.name = "@aztech-1729/zeltra-mcp";
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+          ' --input-type=module
+          npm publish --workspace=packages/mcp-server
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
