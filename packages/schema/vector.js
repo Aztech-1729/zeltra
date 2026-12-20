@@ -69,7 +69,7 @@ export function validateComponent(c){
 }
 export function componentSnapshot(c){
   if(!validateComponent(c))throw Error('Invalid component vector or provenance');
-  return {id:c.id,name:c.name,category:c.category,source:c.source,license:c.license,icon:{width:c.icon.width,height:c.icon.height,left:c.icon.left??0,top:c.icon.top??0,color:c.icon.color||'#475569',body:encodeVector(vectorTree(c.icon.body))}};
+  return {id:c.id,name:c.name,category:c.category,source:c.source,license:c.license,...(small(c.sourceId,240)?{sourceId:c.sourceId}:{}),...(small(c.revision,120)?{revision:c.revision}:{}),icon:{width:c.icon.width,height:c.icon.height,left:c.icon.left??0,top:c.icon.top??0,color:c.icon.color||'#475569',body:encodeVector(vectorTree(c.icon.body))}};
 }
 export function componentSVG(c,box={}){
   if(!validateComponent(c))return '';
