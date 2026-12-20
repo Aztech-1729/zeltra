@@ -6,6 +6,8 @@ import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
+import { runGitCommand } from './git.js';
+import { repositoryArchitecture } from './architecture.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -172,6 +174,22 @@ async function ensureSession() {
   }
   throw new Error('Unable to start or discover Zeltra. Check the port and state file; run --serve to see startup errors.');
 }
+const gitIndex=process.argv.indexOf('--git');
+if(gitIndex>=0){
+  try{
+    const result=await runGitCommand(process.argv.slice(gitIndex+1),{
+      validateDocument:schemaMod.validateDocument,mergeBoards:engineMod.mergeBoards,
+      architecture:root=>repositoryArchitecture(root,schemaMod),
+      getBoard:async()=>{
+        const s=await ensureSession();
+        if(bridge)return JSON.parse(bridge.call('get_board'));
+        const r=await fetch('http://127.0.0.1:'+s.port+'/api/board',{headers:{Authorization:'Bearer '+s.token},signal:AbortSignal.timeout(5000)});
+        if(!r.ok)throw Error('Cannot read shared board');return (await r.json()).doc;
+      }
+    });process.exitCode=result;
+  }catch(err){console.error(err.message);process.exitCode=1;}
+  bridge?.close();
+}else {
 if(SERVE_MODE || PORT===0) await connect();
 if (SERVE_MODE) {
   console.log('Zeltra '+(bridge?'listening':'already running')+' at http://127.0.0.1:'+session.port);
@@ -213,4 +231,6 @@ if (SERVE_MODE) {
     }).catch(err=>console.error(err.message));
   });
   rl.on('close',()=>{queue.finally(()=>{bridge?.close();});});
+}
+
 }

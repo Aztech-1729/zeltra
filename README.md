@@ -118,7 +118,7 @@ The bridge binds only to loopback. Browser sessions and local MCP processes shar
 
 The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` for a foreground bridge, or start an MCP client (it starts a detached bridge when needed). Clients rediscover the bridge before tool calls and recover it on demand. A second process does not create a divergent board. If a write fails after sending, inspect the board before retrying. Detached bridges remain active after MCP exits; stop the owner process explicitly.
 
-Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. This release rejects conflicting full-board writes rather than automatically merging concurrent edits. Imported legacy local boards may require an explicit choice on first connection.
+Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. Independent changes merge against a known common revision; overlapping fields, conflicting pending reviews, or broken graph references still require an explicit choice. Imported legacy local boards may require an explicit choice on first connection.
 
 The interface uses system font fallbacks and no remote scripts. SVG export uses clean vector geometry, not pixel-identical hand-drawn ink.
 
@@ -194,3 +194,9 @@ Licensed under [MIT](LICENSE) © 2026 [Aztech-1729](https://github.com/Aztech-17
 ### Review authorization
 
 MCP `resolve_diff` is retained for compatibility but returns a human-review-required error. The local browser's review controls perform decisions. The native agent token cannot open the UI write WebSocket. This is an API capability boundary, not protection against arbitrary local code execution or a malicious process controlling the browser/OS. Local processes remain trusted; never expose this server remotely.
+
+## Git-native board workflow (preview)
+
+From a Git working tree, run `zeltra-mcp --git save` to write `.zeltra/board.zeltra.json`, `zeltra-mcp --git commit "Update architecture"` to snapshot and commit only that file, `zeltra-mcp --git branches` to list branches, and `zeltra-mcp --git branch NAME` to create one. Use standard `git switch`, `git log`, and `git merge`. `zeltra-mcp --git read` prints the checked-out snapshot for import; it does not silently replace a live board. `zeltra-mcp --git architecture > architecture.zeltra.json` generates a local architecture overview from tracked paths and inferred relative JS/TS imports, not a complete dependency graph. Import the output in the browser.
+
+For an opt-in semantic merge driver, install `zeltra-mcp` on PATH, add `*.zeltra.json merge=zeltra` to the repository's `.gitattributes`, then run `git config --local merge.zeltra.driver 'zeltra-mcp --git merge-driver %O %A %B'`. Merge driver conflicts exit nonzero and preserve the ours file for manual resolution. It preserves the incoming branch's replay history and records reconciled graph changes, rather than interleaving divergent event timelines. Git commands execute only when explicitly invoked locally, never through MCP.

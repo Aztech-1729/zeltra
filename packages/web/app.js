@@ -17,6 +17,7 @@ import {
   renderEdge,
   renderNode,
   renderSpatialPrompt,
+  mergeBoards,
   recordBoardChanges,
   resolveAllDiffs,
   resolveItemDiff,
@@ -117,12 +118,12 @@ function toast(msg) {
 }
 
 // Revision and local draft are persisted together; never silently overwrite a conflict.
-const sync={storeId:null,revision:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
+const sync={storeId:null,revision:null,baseDoc:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
 let retryTimer;
 let choreographyActive=false;
 function persistLocal() {
   try {
-    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,dirty:sync.dirty}));
+    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,baseDoc:sync.baseDoc,dirty:sync.dirty}));
   } catch { toast('Local storage unavailable. Export your board to avoid losing edits.'); }
 }
 function setSyncStatus(text,online=false) {
@@ -836,10 +837,20 @@ function applyShared(msg) {
   const check=validateDocument(msg.doc);
   if(!check.ok)throw Error('Invalid shared board');
   state.doc=check.document;state.replayStep=null;state.selectedId=null;hideReviewCard();
-  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.dirty=false;sync.pending=null;sync.conflict=null;
+  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.dirty=false;sync.pending=null;sync.conflict=null;
   persistLocal();updateUI();requestRender();setSyncStatus('MCP Live',true);
 }
 function conflict(msg) {
+  // Merge only against a known common snapshot and never mid-gesture.
+  if(!busyEditing() && !sync.conflict && sync.baseDoc && sync.storeId===msg.storeId && msg.revision>=sync.revision){
+    const merged=mergeBoards(sync.baseDoc,state.doc,msg.doc);
+    if(merged.ok){
+      state.doc=merged.document;sync.storeId=msg.storeId;sync.revision=msg.revision;
+      sync.baseDoc=structuredClone(msg.doc);sync.pending=null;sync.dirty=true;sync.generation++;
+      persistLocal();updateUI();requestRender();setSyncStatus('Merged concurrent edits',true);
+      queueMicrotask(flushSync);return;
+    }
+  }
   sync.conflict=msg;sync.dirty=true;sync.pending=null;persistLocal();
   setSyncStatus('Sync conflict',true);
   toast('Shared board changed. Your draft is preserved. Use Menu to download it or choose which board to keep.');
@@ -853,7 +864,7 @@ function receiveShared(msg) {
   const own=msg.clientId===sync.clientId&&sync.pending?.requestId===msg.requestId;
   if(own){
     const changed=sync.generation!==sync.pending.generation||busyEditing();
-    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.pending=null;
+    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.baseDoc=structuredClone(msg.doc);sync.pending=null;
     if(changed){sync.dirty=true;persistLocal();flushSync();}
     else applyShared(msg);
     return;
@@ -918,7 +929,7 @@ document.getElementById('menu-use-shared').addEventListener('click',()=>{
 });
 document.getElementById('menu-publish-draft').addEventListener('click',()=>{
   if(sync.conflict&&sync.ready&&!busyEditing()&&confirm('Replace the shared board with this local draft? Other clients will see the replacement.')){
-    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.conflict=null;save();
+    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.baseDoc=structuredClone(sync.conflict.doc);sync.conflict=null;save();
   }hideMenu();
 });
 
@@ -1055,7 +1066,7 @@ function init() {
     const legacy=saved?null:JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
     const res=validateDocument(saved?.doc||legacy);
     if(res.ok){
-      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.dirty=saved?saved.dirty===true:true;
+      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.baseDoc=validateDocument(saved?.baseDoc).ok?saved.baseDoc:null;sync.dirty=saved?saved.dirty===true:true;
     }
   } catch {}
   updateUI();
