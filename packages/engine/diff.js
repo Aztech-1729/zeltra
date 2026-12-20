@@ -285,3 +285,23 @@ export function interpolateCursor(cursorPath, progress) {
   const last = cursorPath[cursorPath.length - 1];
   return { x: last.x, y: last.y };
 }
+
+// Record direct human edits/imported baselines not already represented in the
+// event log. The replay head must agree with the live graph, including edges.
+export function recordBoardChanges(doc) {
+  const previous=buildStateAtStep(doc,doc.history.length);
+  const canon=v=>v===undefined?'undefined':Array.isArray(v)?'['+v.map(canon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v);
+  for(const [key,kind] of [['edges','edge'],['nodes','node']]){
+    const now=new Map(doc[key].map(x=>[x.id,x]));
+    for(const before of previous[key]){
+      if(!now.has(before.id))appendHistory(doc,{action:'delete_'+kind,targetId:before.id,reason:'Human removed '+kind,patch:{kind,before:structuredClone(before),after:null}});
+    }
+  }
+  for(const [key,kind] of [['nodes','node'],['edges','edge']]){
+    const before=new Map(previous[key].map(x=>[x.id,x]));
+    for(const after of doc[key]){
+      const old=before.get(after.id);
+      if(canon(old)!==canon(after))appendHistory(doc,{action:(old?'update_':'create_')+kind,targetId:after.id,reason:'Human '+(old?'updated ':'created ')+kind,patch:{kind,before:old?structuredClone(old):null,after:structuredClone(after)}});
+    }
+  }
+}
