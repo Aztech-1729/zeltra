@@ -1,0 +1,3 @@
+# Zeltra Local (extension preview)
+
+Open this folder (`extensions/vscode`) in VS Code, press F5 to launch the Extension Development Host, or package locally with `npx @vscode/vsce package`. Start the board separately (`zeltra-mcp --serve`). Open the Command Palette and run **Zeltra: Open Local Board**. Git commands require a trusted local Git workspace, Node.js on PATH, and machine-level `zeltra.cliPath` pointing to the installed `zeltra-mcp.js` or the source checkout's `packages/mcp-server/bin/zeltra-mcp.js`. The architecture command creates a JSON document to save/import manually; snapshot/commit commands use the configured local bridge. This extension opens an external browser; it is not an embedded editor or Marketplace-published package yet.

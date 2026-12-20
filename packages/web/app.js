@@ -5,6 +5,10 @@ import {
   CHOREOGRAPHIES,
   countDiffStats,
   exportToPNG,
+  exportMermaid,
+  exportExcalidraw,
+  importMermaid,
+  importExcalidraw,
   exportToSVG,
   findNodesInBounds,
   getDocumentBounds,
@@ -795,12 +799,19 @@ document.getElementById('menu-import').addEventListener('click', () => { hideMen
 document.getElementById('import-input').addEventListener('change', async (e) => {
   const f = e.target.files?.[0]; if (!f) return;
   try {
-    const res = validateDocument(JSON.parse(await f.text()));
-    if (!res.ok) return toast(res.errors[0]);
-    state.doc = res.document; state.replayStep = null; save(); updateUI(); fitBoard();
-    toast('Imported .zeltra.json!');
-  } catch { toast('Invalid JSON file'); }
-  e.target.value = '';
+    if(f.size>8*1024*1024)throw Error('File exceeds 8 MiB limit');
+    const source=await f.text();
+    let doc,warnings=[];
+    if(/\.(mmd|mermaid)$/i.test(f.name))doc=importMermaid(source);
+    else{
+      const parsed=JSON.parse(source);
+      if(parsed?.type==='excalidraw'){const imported=importExcalidraw(parsed);doc=imported.document;warnings=imported.warnings;}
+      else {const res=validateDocument(parsed);if(!res.ok)throw Error(res.errors[0]);doc=res.document;}
+    }
+    if(warnings.length&&!confirm('Some unsupported elements will be omitted:\n'+warnings.slice(0,8).join('\n')+'\nContinue importing?'))return;
+    state.doc=doc;state.replayStep=null;save();updateUI();fitBoard();toast('Imported '+f.name);
+  }catch(err){toast('Import failed: '+err.message);}
+  finally{e.target.value='';}
 });
 
 // Export Dialog
@@ -808,10 +819,13 @@ function download(content, name, mime) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: mime }));
   a.download = name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 document.getElementById('exp-json').addEventListener('click', () => { download(JSON.stringify(state.doc, null, 2), `${state.doc.boardId}.zeltra.json`, 'application/json'); toast('Exported .zeltra.json'); });
 document.getElementById('exp-svg').addEventListener('click', () => { download(exportToSVG(state.doc, { isDark: isDark() }), `${state.doc.boardId}.svg`, 'image/svg+xml'); toast('Exported SVG'); });
 document.getElementById('exp-png').addEventListener('click', () => { const a = document.createElement('a'); a.href = exportToPNG(state.doc, { isDark: isDark() }); a.download = `${state.doc.boardId}.png`; a.click(); toast('Exported PNG (2×)'); });
+document.getElementById('exp-mermaid').addEventListener('click',()=>{download(exportMermaid(state.doc),state.doc.boardId+'.mmd','text/plain');toast('Exported Mermaid flowchart');});
+document.getElementById('exp-excalidraw').addEventListener('click',()=>{download(JSON.stringify(exportExcalidraw(state.doc),null,2),state.doc.boardId+'.excalidraw','application/json');toast('Exported Excalidraw scene');});
 document.getElementById('exp-webm').addEventListener('click', () => { document.getElementById('export-dialog').close(); exportReplayVideo(); });
 document.getElementById('btn-record-webm').addEventListener('click', exportReplayVideo);
 

@@ -17,7 +17,7 @@
     "mcp": "node packages/mcp-server/bin/zeltra-mcp.js",
     "demo": "node scripts/live-agent-demo.js",
     "pack:mcp": "npm pack --workspace=packages/mcp-server --dry-run",
-    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js"
+    "test": "node --test packages/schema/test.js packages/engine/test.js packages/mcp-server/test.js packages/engine/merge.test.js packages/mcp-server/git.test.js packages/engine/interop.test.js"
   },
   "engines": {
     "node": ">=20.0.0"
