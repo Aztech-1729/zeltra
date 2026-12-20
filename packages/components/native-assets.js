@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {createArchiveWriter,openArchive} from './native-archive.js';
 import {COLLECTIONS,ICONIFY_REVISION} from './collections.js';
 import {parseVector,encodeVector,validateComponent} from '../schema/vector.js';
 import {normalizeQuery,componentSummary} from './catalog.js';
 export const ICONIFY_VERSION='2.2.572',LOBE_VERSION='1.107.0',LOBE_DATA_REVISION='979a584b5e04a0354532c3ec296092ce57d9a9c9';
 export const NATIVE_INDEX=fileURLToPath(new URL('./native-index.json',import.meta.url));
+export const NATIVE_ARCHIVE=fileURLToPath(new URL('./native-assets.zasset',import.meta.url));
 export const ELIGIBLE_LICENSES=new Set(['MIT','ISC','Apache-2.0','CC0-1.0','BSD-3-Clause','Unlicense','CC-BY-4.0','CC-BY-3.0','CC-BY-SA-4.0','CC-BY-SA-3.0','OFL-1.1','MPL-2.0','GPL-2.0-only','GPL-2.0-or-later','GPL-3.0','GPL-3.0-or-later']);
 const safeName=/^[a-z0-9][a-z0-9._-]{0,130}$/i;
 const nameOf=s=>s.replace(/[-_]/g,' ').replace(/\b\w/g,x=>x.toUpperCase());
@@ -77,7 +79,7 @@ function metadata(pack,key){
 function full(pack,key,icon){
   const entry={...metadata(pack,key),icon};return validateComponent(entry)?entry:null;
 }
-export function buildNativeIndex(roots=dataRoots(),{packs=Object.keys(NATIVE_PACKS),log=()=>{}}={}){
+export function buildNativeIndex(roots=dataRoots(),{packs=Object.keys(NATIVE_PACKS),log=()=>{},onIcon=()=>{}}={}){
   if(!roots.iconify||!roots.lobe)throw Error('Pinned native artwork dependencies are missing. Run the normal npm install.');
   const result={schema:1,iconify:ICONIFY_VERSION,lobe:LOBE_VERSION,collections:{},excluded:[],total:0,skipped:0};
   for(const pack of packs){
@@ -96,7 +98,7 @@ export function buildNativeIndex(roots=dataRoots(),{packs=Object.keys(NATIVE_PAC
       load=key=>nativeIcon(d,key);
     }
     const accepted=[];let skipped=0;
-    for(const key of keys){try{if(!safeName.test(key)||!full(pack,key,load(key)))throw Error('Unsupported');accepted.push(key);}catch{skipped++;}}
+    for(const key of keys){let icon;try{if(!safeName.test(key))throw Error('Unsupported');icon=load(key);if(!full(pack,key,icon))throw Error('Unsupported');}catch{skipped++;continue;}onIcon(pack,key,icon);accepted.push(key);}
     result.collections[pack]={keys:accepted,skipped};result.total+=accepted.length;result.skipped+=skipped;
     log(pack+': '+accepted.length+' safe vectors, '+skipped+' unsupported');
   }
@@ -107,12 +109,20 @@ export function writeNativeIndex(file=NATIVE_INDEX,roots=dataRoots(),options={})
   try{fs.writeFileSync(tmp,JSON.stringify(value));fs.renameSync(tmp,file);}finally{fs.rmSync(tmp,{force:true});}
   return value;
 }
-function validIndex(d){
-  return d?.schema===1&&d.iconify===ICONIFY_VERSION&&d.lobe===LOBE_VERSION&&d.collections&&typeof d.collections==='object'&&Object.entries(d.collections).every(([p,c])=>Object.hasOwn(NATIVE_PACKS,p)&&ELIGIBLE_LICENSES.has(NATIVE_PACKS[p].license?.spdx)&&Array.isArray(c.keys)&&c.keys.length<=100000&&c.keys.every(k=>typeof k==='string'&&safeName.test(k)));
+export function writeNativeArchive(file=NATIVE_ARCHIVE,roots=dataRoots(),options={}){
+  const writer=createArchiveWriter(file);
+  try{const index=buildNativeIndex(roots,{...options,onIcon:writer.add});return writer.complete(index);}finally{writer.abort();}
 }
-export function createNativeCatalog({roots=dataRoots(),indexFile=NATIVE_INDEX,index=null,disabled=process.env.ZELTRA_TEST_MINIMAL_ASSETS==='1'}={}){
-  if(disabled||!roots.iconify||!roots.lobe)return null;
-  let data=index,byPack=null;const bodyCache=new Map();
+function validIndex(d){
+  return [1,2].includes(d?.schema)&&d.iconify===ICONIFY_VERSION&&d.lobe===LOBE_VERSION&&d.collections&&typeof d.collections==='object'&&Object.entries(d.collections).every(([p,c])=>Object.hasOwn(NATIVE_PACKS,p)&&ELIGIBLE_LICENSES.has(NATIVE_PACKS[p].license?.spdx)&&Array.isArray(c.keys)&&c.keys.length<=100000&&c.keys.every(k=>typeof k==='string'&&safeName.test(k)));
+}
+export function createNativeCatalog({roots,indexFile=NATIVE_INDEX,index=null,archiveFile=NATIVE_ARCHIVE,disabled=process.env.ZELTRA_TEST_MINIMAL_ASSETS==='1'}={}){
+  if(disabled)return null;
+  // Explicit raw roots/index are supported for development and parity tests.
+  // Published packages always take the archive path and never resolve npm data.
+  const archive=!roots&&!index&&fs.existsSync(archiveFile)?openArchive(archiveFile):null;
+  if(!archive){roots??=dataRoots();if(!roots.iconify||!roots.lobe)return null;}
+  let data=archive?.index||index,byPack=null;const bodyCache=new Map();
   function loadIndex(){
     if(byPack)return byPack;
     if(!data){try{data=JSON.parse(fs.readFileSync(indexFile,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;data=buildNativeIndex(roots);}}
@@ -122,7 +132,10 @@ export function createNativeCatalog({roots=dataRoots(),indexFile=NATIVE_INDEX,in
   }
   function get(id){
     if(typeof id!=='string')return null;const pos=id.indexOf(':'),pack=id.slice(0,pos),key=id.slice(pos+1);
-    if(pos<1||!safeName.test(key)||!loadIndex().get(pack)?.keys.includes(key))return null;
+    if(pos<1||!safeName.test(key))return null;
+    loadIndex();
+    if(archive){const icon=archive.get(pack,key);if(!icon)return null;const entry=full(pack,key,icon);if(!entry)throw Error('Invalid vector in native archive: '+id);return entry;}
+    if(!byPack.get(pack)?.keys.includes(key))return null;
     try{
       if(pack==='lobe')return full(pack,key,nativeSVG(fs.readFileSync(path.join(roots.lobe,'icons',key+'.svg'),'utf8')));
       let d=bodyCache.get(pack);
@@ -156,5 +169,5 @@ export function createNativeCatalog({roots=dataRoots(),indexFile=NATIVE_INDEX,in
   function packs(){
     return [...loadIndex()].map(([id,p])=>({id,name:NATIVE_PACKS[id].name,total:p.keys.length,skipped:p.skipped,revision:id==='lobe'?LOBE_DATA_REVISION:ICONIFY_REVISION,license:NATIVE_PACKS[id].license.spdx,source:id,bundled:true,author:NATIVE_PACKS[id].author,licenseUrl:NATIVE_PACKS[id].license.url,authorUrl:NATIVE_PACKS[id].authorUrl}));
   }
-  return {get,candidates,exact,packs,summary:ref=>componentSummary(metadata(ref.pack,ref.key)),metadata:ref=>metadata(ref.pack,ref.key)};
+  return {get,candidates,exact,packs,storage:archive?'compressed':'raw',archiveStats:archive?.stats,summary:ref=>componentSummary(metadata(ref.pack,ref.key)),metadata:ref=>metadata(ref.pack,ref.key)};
 }
