@@ -5,16 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta name="description" content="Zeltra — Open-source Git + Live Multi-Agent Whiteboard built from scratch (.zeltra.json, Visual Diffs, Circle-to-Edit, Time-Travel Replay, Zero-Key MCP)." />
-  <script>
-    try {
-      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('zeltra-color-scheme') ?? 'dark';
-    } catch {}
-  </script>
+  <script src="theme-init.js"></script>
   <title>Zeltra — Git + Live Multi-Agent Whiteboard</title>
   <link rel="icon" type="image/png" href="assets/logo.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script type="module" src="app.js"></script>
 </head>
@@ -44,6 +37,9 @@
     <button type="button" class="menu-item" id="menu-load-demo">Load PR #42 Showcase</button>
     <button type="button" class="menu-item" id="menu-new-blank">New Blank Board</button>
     <div class="menu-sep"></div>
+    <button type="button" class="menu-item" id="menu-draft">Download Local Recovery Draft</button>
+    <button type="button" class="menu-item" id="menu-use-shared" hidden>Use Shared Board (discard local draft)</button>
+    <button type="button" class="menu-item" id="menu-publish-draft" hidden>Replace Shared Board With Local Draft</button>
     <button type="button" class="menu-item" id="menu-import">Import .zeltra.json…</button>
     <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal">Export Board…</button>
     <div class="menu-sep"></div>
@@ -209,7 +205,7 @@
 
   <!-- Bottom Right: MCP Bridge Status -->
   <div class="bottom-right">
-    <div class="mcp-badge glass" title="Local MCP WebSocket bridge (ws://127.0.0.1:4477)">
+    <div class="mcp-badge glass" title="Local MCP synchronization status; use Menu for conflict recovery">
       <span id="mcp-dot" class="mcp-dot"></span>
       <span id="mcp-text" class="mcp-text">Local Mode</span>
     </div>

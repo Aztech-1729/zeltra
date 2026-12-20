@@ -37,6 +37,7 @@ function appendHistory(doc, entry) {
 }
 
 export function resolveItemDiff(doc, targetId, decision) {
+  if (!['accept', 'reject'].includes(decision)) throw new Error('Invalid diff decision');
   const listKeys = [
     { key: 'nodes', kind: 'node' },
     { key: 'edges', kind: 'edge' },
@@ -50,6 +51,13 @@ export function resolveItemDiff(doc, targetId, decision) {
     if (dState === 'committed') return false;
 
     const before = structuredClone(item);
+    const removeNode = kind === 'node' && ((decision === 'accept' && dState === 'deleted') || (decision === 'reject' && dState === 'added'));
+    if (removeNode) {
+      for (const edge of doc.edges.filter(e => e.from === targetId || e.to === targetId)) {
+        doc.edges.splice(doc.edges.indexOf(edge),1);
+        appendHistory(doc,{ action:'delete_edge', targetId:edge.id, reason:'Remove connector with endpoint', patch:{kind:'edge', before:structuredClone(edge),after:null} });
+      }
+    }
 
     if (decision === 'accept') {
       if (dState === 'deleted') {
@@ -71,6 +79,7 @@ export function resolveItemDiff(doc, targetId, decision) {
         Object.assign(item, structuredClone(item.diff.previous));
         item.diff = createDiffMeta({ state: 'committed' });
       } else if (dState === 'deleted') {
+        if (item.diff.previous) Object.assign(item, structuredClone(item.diff.previous));
         item.diff = createDiffMeta({ state: 'committed' });
       }
       appendHistory(doc, {
@@ -102,6 +111,7 @@ export function proposeAddNode(doc, partial, { agentId = 'agt_arch', reason = ''
     ...partial,
     diff: { state: 'added', proposedBy: agentId, reason, diffGroupId, previous: null },
   });
+  if ([...doc.nodes,...doc.edges].some(n=>n.id===node.id)) throw new Error('Duplicate item id');
   doc.nodes.push(node);
   appendHistory(doc, {
     agentId,
@@ -120,6 +130,10 @@ export function proposeAddNode(doc, partial, { agentId = 'agt_arch', reason = ''
 export function proposeEditNode(doc, id, updates, { agentId = 'agt_arch', reason = '', diffGroupId = null, cursorPath } = {}) {
   const node = doc.nodes.find((n) => n.id === id);
   if (!node) return null;
+  if (node.diff?.state === 'deleted') throw new Error('Resolve deletion before editing');
+  const prior = structuredClone(node);
+  const allowed = new Set(['kind','x','y','w','h','label','points','seed','style']);
+  if (!updates || typeof updates !== 'object' || Object.keys(updates).some(k=>!allowed.has(k))) throw new Error('Invalid node edit fields');
   const previous = {};
   for (const k of Object.keys(updates)) {
     if (k === 'style' && updates.style) {
@@ -131,11 +145,11 @@ export function proposeEditNode(doc, id, updates, { agentId = 'agt_arch', reason
     }
   }
   node.diff = createDiffMeta({
-    state: 'modified',
+    state: prior.diff?.state === 'added' ? 'added' : 'modified',
     proposedBy: agentId,
     reason,
     diffGroupId,
-    previous: node.diff?.previous ? { ...previous, ...node.diff.previous } : previous,
+    previous: prior.diff?.state === 'added' ? null : prior.diff?.previous ? { ...previous, ...prior.diff.previous } : previous,
   });
   appendHistory(doc, {
     agentId,
@@ -154,7 +168,10 @@ export function proposeEditNode(doc, id, updates, { agentId = 'agt_arch', reason
 export function proposeDeleteNode(doc, id, { agentId = 'agt_reviewer', reason = '', diffGroupId = null } = {}) {
   const node = doc.nodes.find((n) => n.id === id);
   if (!node) return null;
-  node.diff = createDiffMeta({ state: 'deleted', proposedBy: agentId, reason, diffGroupId, previous: null });
+  if (node.diff?.state === 'added') { resolveItemDiff(doc,id,'reject'); return node; }
+  if (node.diff?.state === 'deleted') return node;
+  const before = structuredClone(node);
+  node.diff = createDiffMeta({ state: 'deleted', proposedBy: agentId, reason, diffGroupId, previous: before.diff?.previous || null });
   appendHistory(doc, {
     agentId,
     action: 'propose_delete',
@@ -164,7 +181,7 @@ export function proposeDeleteNode(doc, id, { agentId = 'agt_reviewer', reason = 
       { x: node.x - 70, y: node.y - 40, t: 0 },
       { x: node.x + node.w / 2, y: node.y + node.h / 2, t: 300 },
     ],
-    patch: { kind: 'node', before: structuredClone(node), after: structuredClone(node) },
+    patch: { kind: 'node', before, after: structuredClone(node) },
   });
   return node;
 }
@@ -174,6 +191,8 @@ export function proposeAddEdge(doc, partial, { agentId = 'agt_arch', reason = ''
     ...partial,
     diff: { state: 'added', proposedBy: agentId, reason, diffGroupId, previous: null },
   });
+  if ([...doc.nodes,...doc.edges].some(n=>n.id===edge.id)) throw new Error('Duplicate item id');
+  if (![edge.from,edge.to].every(id=>doc.nodes.some(n=>n.id===id && n.diff?.state!=='deleted'))) throw new Error('Invalid connector endpoints');
   doc.edges.push(edge);
   const src = doc.nodes.find((n) => n.id === edge.from);
   const dst = doc.nodes.find((n) => n.id === edge.to);
@@ -201,7 +220,8 @@ export function buildStateAtStep(doc, maxStep) {
   const entries = doc.history.slice(0, Math.max(0, maxStep));
 
   for (const h of entries) {
-    const isEdge = h.patch?.kind === 'edge' || h.action.includes('edge') || String(h.targetId).startsWith('edge_');
+    const isEdge = h.patch?.kind ? h.patch.kind === 'edge' : h.action.includes('edge') || String(h.targetId).startsWith('edge_');
+    if (h.patch?.kind === 'spatialPrompt') continue;
     const map = isEdge ? edgesMap : nodesMap;
 
     if (h.action === 'create_node' || h.action === 'create_edge' || h.action === 'propose_add') {
@@ -264,4 +284,24 @@ export function interpolateCursor(cursorPath, progress) {
   }
   const last = cursorPath[cursorPath.length - 1];
   return { x: last.x, y: last.y };
+}
+
+// Record direct human edits/imported baselines not already represented in the
+// event log. The replay head must agree with the live graph, including edges.
+export function recordBoardChanges(doc) {
+  const previous=buildStateAtStep(doc,doc.history.length);
+  const canon=v=>v===undefined?'undefined':Array.isArray(v)?'['+v.map(canon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v);
+  for(const [key,kind] of [['edges','edge'],['nodes','node']]){
+    const now=new Map(doc[key].map(x=>[x.id,x]));
+    for(const before of previous[key]){
+      if(!now.has(before.id))appendHistory(doc,{action:'delete_'+kind,targetId:before.id,reason:'Human removed '+kind,patch:{kind,before:structuredClone(before),after:null}});
+    }
+  }
+  for(const [key,kind] of [['nodes','node'],['edges','edge']]){
+    const before=new Map(previous[key].map(x=>[x.id,x]));
+    for(const after of doc[key]){
+      const old=before.get(after.id);
+      if(canon(old)!==canon(after))appendHistory(doc,{action:(old?'update_':'create_')+kind,targetId:after.id,reason:'Human '+(old?'updated ':'created ')+kind,patch:{kind,before:old?structuredClone(old):null,after:structuredClone(after)}});
+    }
+  }
 }

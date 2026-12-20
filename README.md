@@ -112,6 +112,16 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `resolve_diff` | Accept or reject a single change or all pending diffs |
 | `export_board` | Export `.zeltra.json` or SVG vector markup |
 
+### Local board reliability and privacy
+
+The bridge binds only to loopback. Browser sessions and local MCP processes share one revisioned board per port; no external API key is needed. Local OS processes are trusted. Do not expose this bridge to the internet.
+
+The board is persisted in `~/.zeltra/board-4477.json` by default. Set `ZELTRA_STATE_FILE` to a separate absolute file for another workspace, or `:memory:` for temporary use. Run `npm start` as the long-lived bridge owner; MCP clients on the same port attach to it. A second process does not create a divergent board.
+
+Browser drafts use optimistic revision checks. A conflict never silently overwrites local edits: use the Menu to download your recovery draft, accept the shared board, or explicitly replace the shared board. This release rejects conflicting full-board writes rather than automatically merging concurrent edits. Imported legacy local boards may require an explicit choice on first connection.
+
+The interface uses system font fallbacks and no remote scripts. SVG export uses clean vector geometry, not pixel-identical hand-drawn ink.
+
 ### Browser Automation API (`window.ZeltraAI`)
 ```js
 window.ZeltraAI.getBoard();

@@ -17,16 +17,22 @@ import {
   renderEdge,
   renderNode,
   renderSpatialPrompt,
+  recordBoardChanges,
   resolveAllDiffs,
   resolveItemDiff,
 } from '../engine/index.js';
 
-// Conditional polyfills (Modern Web Guidance)
+// Local invoker fallback: no remote script or font downloads.
 if (!('commandForElement' in HTMLButtonElement.prototype)) {
-  import('https://esm.run/invokers-polyfill');
-}
-if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
-  import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
+  document.addEventListener('click', event => {
+    const b=event.target.closest?.('button[commandfor]');
+    if (!b) return;
+    const target=document.getElementById(b.getAttribute('commandfor'));
+    const command=b.getAttribute('command');
+    if (command==='toggle-popover' && target?.togglePopover) target.togglePopover();
+    if (command==='show-modal' && target?.showModal && !target.open) target.showModal();
+    if (command==='close' && target?.close) target.close();
+  });
 }
 if (!('closedBy' in HTMLDialogElement.prototype)) {
   document.querySelectorAll('dialog[closedby="any"]').forEach((d) => {
@@ -60,6 +66,7 @@ if (toolbar && !('focusGroup' in HTMLElement.prototype)) {
 
 const STORAGE_KEY = 'zeltra-doc-v1';
 const THEME_KEY = 'zeltra-color-scheme';
+const SYNC_KEY = 'zeltra-sync-v1';
 const viewport = document.getElementById('viewport');
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -109,8 +116,41 @@ function toast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
+// Revision and local draft are persisted together; never silently overwrite a conflict.
+const sync={storeId:null,revision:null,dirty:false,generation:0,pending:null,conflict:null,ready:false,clientId:crypto.randomUUID?.()||Math.random().toString(36).slice(2),retry:0};
+let retryTimer;
+let choreographyActive=false;
+function persistLocal() {
+  try {
+    localStorage.setItem(SYNC_KEY,JSON.stringify({doc:state.doc,storeId:sync.storeId,revision:sync.revision,dirty:sync.dirty}));
+  } catch { toast('Local storage unavailable. Export your board to avoid losing edits.'); }
+}
+function setSyncStatus(text,online=false) {
+  document.getElementById('mcp-dot').classList.toggle('online',online);
+  document.getElementById('mcp-text').textContent=text;
+  for (const id of ['menu-use-shared','menu-publish-draft']) document.getElementById(id).hidden=!sync.conflict;
+}
+function busyEditing() {
+  return Boolean(state.interaction && state.interaction.mode!=='pan' || state.editingNodeId || choreographyActive);
+}
+function flushSync() {
+  if (!sync.ready || !sync.dirty || sync.pending || sync.conflict || busyEditing() || state.ws?.readyState!==WebSocket.OPEN) return;
+  const check=validateDocument(state.doc);
+  if(!check.ok){setSyncStatus('Invalid local draft');toast(check.errors[0]);return;}
+  const requestId=crypto.randomUUID?.()||String(Date.now())+'-'+sync.generation;
+  sync.pending={requestId,generation:sync.generation};
+  try {
+    state.ws.send(JSON.stringify({type:'doc_update',doc:state.doc,storeId:sync.storeId,revision:sync.revision,clientId:sync.clientId,requestId}));
+    setSyncStatus('Syncing…',true);
+  } catch {
+    sync.pending=null;sync.ready=false;setSyncStatus('Offline draft');
+    state.ws?.close();
+  }
+}
 function save() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.doc)); } catch {}
+  recordBoardChanges(state.doc);
+  sync.generation++;sync.dirty=true;
+  persistLocal();queueMicrotask(flushSync);
 }
 
 function screenToWorld(sx, sy) {
@@ -254,7 +294,7 @@ function updateUI() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `step-card${curr === h.step ? ' active' : ''}`;
-    btn.innerHTML = `<div class="step-top"><span class="step-agent"><i style="background:${ag.color}"></i>${ag.role}</span><span>#${h.step}</span></div><div class="step-reason">${escapeHTML(h.reason || h.action)}</div>`;
+    btn.innerHTML = `<div class="step-top"><span class="step-agent"><i style="background:${escapeHTML(ag.color)}"></i>${escapeHTML(ag.role)}</span><span>#${h.step}</span></div><div class="step-reason">${escapeHTML(h.reason || h.action)}</div>`;
     btn.addEventListener('click', () => {
       state.playing = false;
       tlPlayBtn.textContent = '▶';
@@ -284,8 +324,8 @@ function updateUI() {
       </div>
       <div class="step-reason">${escapeHTML(item.diff.reason || 'Proposed change')}</div>
       <div class="review-actions" style="margin-top:6px;">
-        <button type="button" class="btn btn-reject" data-act="reject" data-id="${item.id}">Reject</button>
-        <button type="button" class="btn btn-accept" data-act="accept" data-id="${item.id}">Accept</button>
+        <button type="button" class="btn btn-reject" data-act="reject" data-id="${escapeHTML(item.id)}">Reject</button>
+        <button type="button" class="btn btn-accept" data-act="accept" data-id="${escapeHTML(item.id)}">Accept</button>
       </div>`;
     card.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -305,7 +345,7 @@ function updateUI() {
 }
 
 function escapeHTML(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function showReviewCardForNode(node) {
@@ -485,6 +525,7 @@ function findNodeAt(pt) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if(state.replayStep!==null||choreographyActive){toast('Return to Live before editing the board');return;}
   if (state.editingNodeId) commitInlineEdit();
   canvas.setPointerCapture(e.pointerId);
   const pt = screenToWorld(e.clientX, e.clientY);
@@ -615,7 +656,9 @@ canvas.addEventListener('pointerup', () => {
 
   if (inter.mode === 'drag' && inter.moved) save();
   if (inter.mode === 'create') { save(); updateUI(); setTool('select'); }
+  flushSync();
 });
+canvas.addEventListener('pointercancel',()=>{const inter=state.interaction;state.interaction=null;viewport.classList.remove('panning');if(inter?.mode==='create'||inter?.mode==='drag')save();requestRender();flushSync();});
 
 canvas.addEventListener('dblclick', (e) => {
   const pt = screenToWorld(e.clientX, e.clientY);
@@ -667,27 +710,7 @@ document.getElementById('circle-form').addEventListener('submit', (e) => {
   };
   state.doc.spatialPrompts.push(sp);
 
-  // Send over MCP WebSocket if connected; otherwise propose a clean local visual diff demo!
-  if (state.ws?.readyState === WebSocket.OPEN) {
-    state.ws.send(JSON.stringify({ type: 'spatial_prompt', prompt: sp }));
-    toast('Sent Circle-to-Edit prompt to connected AI agent!');
-  } else {
-    const anchor = state.doc.nodes.find((n) => n.id === loop.targetIds[0]);
-    const bx = anchor ? anchor.x + anchor.w + 95 : loop.bounds.x + loop.bounds.w + 60;
-    const by = anchor ? anchor.y - 35 : loop.bounds.y;
-    const replica = proposeAddNode(state.doc, {
-      kind: 'cylinder', x: bx, y: by, w: 165, h: 90,
-      label: instruction.slice(0, 22),
-      style: { fill: '#d1fae5', stroke: '#059669' },
-    }, { agentId: 'agt_arch', reason: `From Circle-to-Edit: "${instruction}"`, diffGroupId: sp.id });
-    if (anchor) {
-      proposeAddEdge(state.doc, { from: anchor.id, to: replica.id, label: 'sync', routing: 'curved' }, {
-        agentId: 'agt_arch', reason: `Connect to ${anchor.label}`, diffGroupId: sp.id,
-      });
-    }
-    sp.status = 'resolved';
-    toast('AI proposed Visual Diff from your circle!');
-  }
+  toast(sync.ready ? 'Circle-to-Edit prompt queued for connected agents' : 'Prompt saved locally; it will sync when connected');
   save(); updateUI(); fitBoard();
 });
 
@@ -798,7 +821,7 @@ addEventListener('keydown', (e) => {
   const map = { v: 'select', h: 'hand', r: 'rectangle', d: 'diamond', o: 'ellipse', b: 'cylinder', n: 'sticky', a: 'edge', t: 'text', c: 'circle-edit', e: 'eraser' };
   const k = e.key.toLowerCase();
   if (!e.ctrlKey && !e.metaKey && map[k]) setTool(map[k]);
-  if (k === 'delete' || k === 'backspace') {
+  if ((k === 'delete' || k === 'backspace') && state.replayStep===null && !choreographyActive) {
     if (state.selectedId) {
       state.doc.nodes = state.doc.nodes.filter((n) => n.id !== state.selectedId);
       state.doc.edges = state.doc.edges.filter((ed) => ed.from !== state.selectedId && ed.to !== state.selectedId);
@@ -808,44 +831,96 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { if (e.code === 'Space') { state.spacePressed = false; viewport.dataset.tool = state.tool; } });
 
-// Quiet Optional WebSocket Connection to Local MCP Bridge (`npx zeltra-mcp --serve`)
-function connectMCP() {
-  if (!location.host.includes('127.0.0.1') && !location.host.includes('localhost')) return;
+// The bridge is the authoritative board, with compare-and-swap writes.
+function applyShared(msg) {
+  const check=validateDocument(msg.doc);
+  if(!check.ok)throw Error('Invalid shared board');
+  state.doc=check.document;state.replayStep=null;state.selectedId=null;hideReviewCard();
+  sync.storeId=msg.storeId;sync.revision=msg.revision;sync.dirty=false;sync.pending=null;sync.conflict=null;
+  persistLocal();updateUI();requestRender();setSyncStatus('MCP Live',true);
+}
+function conflict(msg) {
+  sync.conflict=msg;sync.dirty=true;sync.pending=null;persistLocal();
+  setSyncStatus('Sync conflict',true);
+  toast('Shared board changed. Your draft is preserved. Use Menu to download it or choose which board to keep.');
+}
+function receiveShared(msg) {
+  if(typeof msg.storeId!=='string'||!Number.isSafeInteger(msg.revision)||!validateDocument(msg.doc).ok)return;
+  if(sync.ready&&sync.storeId===msg.storeId&&msg.revision<sync.revision)return;
+  const initial=!sync.ready;
+  sync.ready=true;
+  if(sync.conflict){conflict(msg);return;}
+  const own=msg.clientId===sync.clientId&&sync.pending?.requestId===msg.requestId;
+  if(own){
+    const changed=sync.generation!==sync.pending.generation||busyEditing();
+    sync.storeId=msg.storeId;sync.revision=msg.revision;sync.pending=null;
+    if(changed){sync.dirty=true;persistLocal();flushSync();}
+    else applyShared(msg);
+    return;
+  }
+  if(sync.dirty||sync.pending||busyEditing()){
+    if(initial && sync.storeId===msg.storeId && sync.revision===msg.revision && !sync.pending){
+      flushSync();return;
+    }
+    if(!busyEditing() && JSON.stringify(state.doc)===JSON.stringify(msg.doc)){applyShared(msg);return;}
+    conflict(msg);return;
+  }
+  if(initial&&sync.storeId&&sync.storeId!==msg.storeId){conflict(msg);return;}
+  applyShared(msg);
+  if(initial)fitBoard();
+}
+function reconnect(){
+  clearTimeout(retryTimer);
+  retryTimer=setTimeout(connectMCP,Math.min(8000,500*2**Math.min(sync.retry++,4)));
+}
+async function connectMCP(){
+  if(!['127.0.0.1','localhost'].includes(location.hostname)||!['http:','https:'].includes(location.protocol))return;
   try {
-    const ws = new WebSocket(`ws://${location.hostname}:4477`);
-    ws.onopen = () => {
-      state.ws = ws;
-      document.getElementById('mcp-dot').classList.add('online');
-      document.getElementById('mcp-text').textContent = 'MCP Live';
-    };
-    ws.onmessage = (ev) => {
+    const response=await fetch('/api/session',{cache:'no-store'});
+    if(!response.ok)throw Error('Bridge unavailable');
+    const session=await response.json();
+    if(session.service!=='zeltra-bridge-v1'||typeof session.token!=='string')throw Error('Invalid bridge');
+    const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws?token='+encodeURIComponent(session.token));
+    state.ws=ws;
+    ws.onopen=()=>{sync.retry=0;setSyncStatus('Connecting…');};
+    ws.onmessage=event=>{
       try {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === 'doc_update' && msg.doc) {
-          state.doc = msg.doc;
-          state.replayStep = null;
-          save(); updateUI(); requestRender();
-        } else if (msg.type === 'cursor_move') {
-          const ag = state.doc.agents.find((a) => a.id === msg.agentId);
-          if (ag) {
-            ag.cursor = { x: msg.x, y: msg.y, active: true };
-            const tr = state.trails.get(ag.id) || [];
-            tr.push({ x: msg.x, y: msg.y });
-            if (tr.length > 18) tr.shift();
-            state.trails.set(ag.id, tr);
-            requestRender();
+        const msg=JSON.parse(event.data);
+        if(msg.type==='doc_update')receiveShared(msg);
+        else if(msg.type==='conflict')conflict(msg);
+        else if(msg.type==='error'){
+          sync.pending=null;sync.dirty=true;persistLocal();setSyncStatus('Sync error',true);toast(msg.error||'Shared board rejected this draft');
+        }else if(msg.type==='cursor_move'){
+          const ag=state.doc.agents.find(a=>a.id===msg.agentId);
+          if(ag&&Number.isFinite(msg.x)&&Number.isFinite(msg.y)){
+            ag.cursor={x:msg.x,y:msg.y,active:true};
+            const tr=state.trails.get(ag.id)||[];
+            tr.push({x:msg.x,y:msg.y});if(tr.length>18)tr.shift();
+            state.trails.set(ag.id,tr);requestRender();
           }
         }
-      } catch {}
+      } catch(err){toast('Bridge update rejected: '+err.message);}
     };
-    ws.onclose = () => {
-      state.ws = null;
-      document.getElementById('mcp-dot').classList.remove('online');
-      document.getElementById('mcp-text').textContent = 'Local Mode';
+    ws.onclose=()=>{
+      if(state.ws!==ws)return;
+      state.ws=null;sync.ready=false;sync.pending=null;persistLocal();setSyncStatus(sync.conflict?'Sync conflict':sync.dirty?'Offline draft':'Local Mode');reconnect();
     };
-    ws.onerror = () => {};
-  } catch {}
+    ws.onerror=()=>ws.close();
+  }catch{sync.ready=false;setSyncStatus(sync.dirty?'Offline draft':'Local Mode');reconnect();}
 }
+document.getElementById('menu-draft').addEventListener('click',()=>{
+  download(JSON.stringify(state.doc,null,2),'zeltra-recovery.zeltra.json','application/json');hideMenu();
+});
+document.getElementById('menu-use-shared').addEventListener('click',()=>{
+  if(sync.conflict&&!busyEditing()&&confirm('Discard the local draft and use the shared board? Download the draft first if needed.')){
+    applyShared(sync.conflict);fitBoard();
+  }hideMenu();
+});
+document.getElementById('menu-publish-draft').addEventListener('click',()=>{
+  if(sync.conflict&&sync.ready&&!busyEditing()&&confirm('Replace the shared board with this local draft? Other clients will see the replacement.')){
+    sync.storeId=sync.conflict.storeId;sync.revision=sync.conflict.revision;sync.conflict=null;save();
+  }hideMenu();
+});
 
 // Parallel Live Multi-Agent Choreography runner (3 cursors gliding simultaneously!)
 let choreoRAF = null;
@@ -854,6 +929,7 @@ function runChoreography(name = 'microservices') {
   if (!entry) return;
   stopReplay();
   cancelAnimationFrame(choreoRAF);
+  choreographyActive=false;
   hideReviewCard();
   hideMenu();
 
@@ -868,6 +944,7 @@ function runChoreography(name = 'microservices') {
   }
 
   const choreo = entry.fn();
+  choreographyActive=true;
   state.doc = structuredClone(choreo.baseDoc);
   state.trails.clear();
   state.replayStep = null;
@@ -936,6 +1013,7 @@ function runChoreography(name = 'microservices') {
     if (elapsed < endT + 150) {
       choreoRAF = requestAnimationFrame(tick);
     } else {
+      choreographyActive=false;
       save();
       updateUI();
       toast(`${choreo.name} complete!`);
@@ -973,9 +1051,12 @@ window.ZeltraAI = {
 function init() {
   resize();
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    const res = saved ? validateDocument(saved) : null;
-    if (res?.ok && res.document.nodes.length) state.doc = res.document;
+    const saved=JSON.parse(localStorage.getItem(SYNC_KEY)||'null');
+    const legacy=saved?null:JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
+    const res=validateDocument(saved?.doc||legacy);
+    if(res.ok){
+      state.doc=res.document;sync.storeId=saved?.storeId??null;sync.revision=saved?.revision??null;sync.dirty=saved?saved.dirty===true:true;
+    }
   } catch {}
   updateUI();
   fitBoard();
