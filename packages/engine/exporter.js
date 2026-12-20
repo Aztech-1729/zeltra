@@ -1,6 +1,6 @@
 import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
-import { getDocumentBounds, getEdgeAnchors, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
+import { getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
 
 export function exportToPNG(doc, { isDark = true, scale = 2, withBackground = true } = {}) {
   const b = getDocumentBounds(doc, 64);
@@ -62,30 +62,9 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
     const a = nodes.get(e.from);
     const z = nodes.get(e.to);
     if (!a || !z) return '';
-    const { x1, y1, x2, y2, dir } = getEdgeAnchors(a, z, e);
-    const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2;
-    let route = `M ${x1} ${y1} L ${x2} ${y2}`;
-    let startAngle = Math.atan2(y1 - y2, x1 - x2);
-    let endAngle = Math.atan2(y2 - y1, x2 - x1);
-
-    if (e.routing === 'elbow') {
-      if (dir === 'h') {
-        route = `M ${x1} ${y1} H ${mx} V ${y2} H ${x2}`;
-        startAngle = mx >= x1 ? Math.PI : 0;
-        endAngle = x2 >= mx ? 0 : Math.PI;
-      } else {
-        route = `M ${x1} ${y1} V ${my} H ${x2} V ${y2}`;
-        startAngle = my >= y1 ? -Math.PI / 2 : Math.PI / 2;
-        endAngle = y2 >= my ? Math.PI / 2 : -Math.PI / 2;
-      }
-    } else if (e.routing !== 'straight') {
-      const c1 = dir === 'h' ? [mx, y1] : [x1, my];
-      const c2 = dir === 'h' ? [mx, y2] : [x2, my];
-      route = `M ${x1} ${y1} C ${c1.join(' ')} ${c2.join(' ')} ${x2} ${y2}`;
-      if (c1[0] !== x1 || c1[1] !== y1) startAngle = Math.atan2(y1 - c1[1], x1 - c1[0]);
-      if (x2 !== c2[0] || y2 !== c2[1]) endAngle = Math.atan2(y2 - c2[1], x2 - c2[0]);
-    }
+    const g=getEdgeGeometry(e,nodes);if(!g)return '';
+    const {x1,y1,x2,y2,startAngle,endAngle,lx,ly}=g;
+    const route=g.points?g.points.map(([x,y],i)=>(i?'L ':'M ')+x+' '+y).join(' '):g.routing==='straight'?'M '+x1+' '+y1+' L '+x2+' '+y2:'M '+x1+' '+y1+' C '+g.cx1+' '+g.cy1+' '+g.cx2+' '+g.cy2+' '+x2+' '+y2;
 
     const arrowParts = [];
     if (e.arrowStart === true) arrowParts.push(arrowPath(x1, y1, startAngle));
@@ -98,7 +77,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
       `<g fill="none" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">` +
       `<path d="${route}"${dash(e)}/>${arrowEl}</g>` +
       (e.label
-        ? `<text x="${mx}" y="${my - 12}" fill="${ink}" font-size="13" text-anchor="middle">${esc(e.label)}</text>`
+        ? `<text x="${lx}" y="${ly}" fill="${ink}" font-size="13" text-anchor="middle">${esc(e.label)}</text>`
         : '')
     );
   });
