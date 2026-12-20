@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
 import { runGitCommand } from './git.js';
 import { repositoryArchitecture,buildArchitectureProposal } from './architecture.js';
-import {WORKSPACE_TOOLS,createWorkspaceView,launchWorkspace,workspaceResource,readWorkspaceResource,workspaceToolResult} from './workspace.js';
+import {WORKSPACE_TOOLS,createWorkspaceView,launchWorkspace,workspaceToolResult} from './workspace.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -285,13 +285,10 @@ if (SERVE_MODE) {
       try {
         if (method==='initialize') {
           const requested=params?.protocolVersion;
-          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{},resources:{},extensions:{'io.modelcontextprotocol/ui':{}}},instructions:'For complete project plans use propose_project_plan, then show_workspace. Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
+          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}},instructions:'Everything lives directly on the live Zeltra canvas (http://127.0.0.1:'+(PORT||4477)+'/). For project plans use propose_project_plan, then show_workspace with openBrowser=true to open the floating Chromium/Chrome/Edge canvas window on screen. Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
         }
-        else if(method==='resources/list')reply(id,{resources:[workspaceResource(PACKAGES_ROOT)]});
-        else if(method==='resources/read'){
-          try{reply(id,{contents:[readWorkspaceResource(PACKAGES_ROOT,params?.uri)]});}
-          catch(err){fail(id,-32602,err.message);}
-        }
+        else if(method==='resources/list')reply(id,{resources:[]});
+        else if(method==='resources/read')fail(id,-32602,'Unknown resource');
         else if (method==='ping') reply(id,{});
         else if (method==='tools/list') reply(id,{tools:TOOLS});
         else if (method==='tools/call') {

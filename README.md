@@ -127,7 +127,7 @@ Published on npm as **[`zeltra-mcp`](https://www.npmjs.com/package/zeltra-mcp)**
 | `get_project_plan` | Read plan progress, dependencies, evidence and task versions. |
 | `update_task_status` | Record agent-reported task status on an accepted plan. |
 | `export_project_plan` | Export the checklist as Markdown or JSON. |
-| `show_workspace` | Show a live plan or diagram via MCP Apps or a local tab. |
+| `show_workspace` | Return the live canvas URL (`http://127.0.0.1:4477/`) and optionally open a floating Chromium/Chrome/Edge app window directly on screen. |
 | `propose_typed_diagram` | Propose editable sequence, ERD, UML, BPMN-inspired or C4 views. |
 | `refine_diagram` | Preview or propose visual quality refinement. |
 
@@ -337,11 +337,13 @@ The published `npx -y zeltra-mcp --serve` package contains a **lossless compress
 Previously downloaded copies of included collections no longer hide the fuller native library. They remain untouched on disk; custom packs continue to load. The collection/category filters reflect the entire installed native catalog.
 
 
-## Live project workspace and MCP Apps
+## Live canvas-only workflow (Floating Browser Window)
 
-Ask an agent: **"Create a complete project plan in Zeltra, open the workspace on my screen, and mark each task done only after verifying its acceptance criteria."**
+Everything in Zeltra — diagrams, project plans, task statuses, evidence, visual diffs, live AI cursors, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page is opened.
 
-The agent should call `propose_project_plan`, then `show_workspace` to display the proposed plan. Example tool arguments:
+Ask an agent: **"Create a complete project plan in Zeltra, open the live canvas window on my screen, and mark each task done only after verifying its acceptance criteria."**
+
+The agent should call `propose_project_plan`, then `show_workspace` with `openBrowser: true` to pop open a sleek floating **Chromium / Chrome / Edge `--app` window** pointed straight at your live local canvas. Example tool arguments:
 
 ```json
 {
@@ -357,9 +359,9 @@ The agent should call `propose_project_plan`, then `show_workspace` to display t
 }
 ```
 
-`show_workspace({planId:"plan:launch",view:"plan",openBrowser:true})` requests a browser tab on the machine running the MCP server. It also returns a local URL and structured MCP Apps content. Hosts supporting the UI extension can display a sandboxed live read-only checklist or diagram inline and request fullscreen; other hosts use the local URL. Fullscreen and tab focus are controlled by the host/OS. Only set `openBrowser:true` on the user's request. Set `ZELTRA_DISABLE_BROWSER_OPEN=1` to prevent automatic launching.
+`show_workspace({planId:"plan:launch",view:"plan",openBrowser:true})` launches a floating frameless browser app window (`--app=http://127.0.0.1:4477/?planId=plan%3Alaunch`, falling back to the OS default browser if no Chromium browser is found) and focuses the plan right on the live canvas. Set `ZELTRA_DISABLE_BROWSER_OPEN=1` to disable automatic launching.
 
-Review the proposed plan in the editable canvas. Once committed, call `get_project_plan({planId:"plan:launch"})` to read the current task versions. After actually verifying the work, call:
+Review the proposed plan directly on the editable canvas. Once committed, call `get_project_plan({planId:"plan:launch"})` to read the current task versions. After actually verifying the work, call:
 
 ```json
 {
@@ -371,9 +373,9 @@ Review the proposed plan in the editable canvas. Once committed, call `get_proje
 }
 ```
 
-Pass these arguments to `update_task_status`. Evidence above is illustrative; use real results. Statuses are todo, in_progress, blocked and done. Prerequisites must be complete, done/blocked require evidence, and stale task versions are rejected. Progress updates are attributed, recorded in native history and merged conservatively. They are reports, not an independent attestation that a test or task succeeded. Plans support up to 24 phases and 200 tasks per plan. The local workspace provides human status controls and Markdown download; the embedded app is read-only. Export via `export_project_plan({planId:"plan:launch",format:"markdown"})` or JSON.
+Pass these arguments to `update_task_status`. Evidence above is illustrative; use real results. Statuses are `todo`, `in_progress`, `blocked`, and `done`. Prerequisites must be complete, `done`/`blocked` require evidence, and stale task versions are rejected. Progress updates are attributed, recorded in native history, and rendered live on the canvas. Export via `export_project_plan({planId:"plan:launch",format:"markdown"})` or JSON.
 
-Open the Plans rail link or visit `/workspace.html` on the running local bridge. The app uses revisioned snapshots and does not need a cloud service. Diagram previews are bounded; use the native editor for large boards. Multiple local tabs share state. Remote multi-user internet collaboration is not implemented; do not expose the trusted-local bridge to the internet.
+Click the **Plans** button on the left Studio rail anytime to zoom straight to your plan cards on the canvas. Multiple local browser windows share state over WebSocket. Do not expose the trusted-local bridge to the internet.
 
 ### Specialized diagram compiler
 

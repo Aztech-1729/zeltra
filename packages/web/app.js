@@ -1023,7 +1023,7 @@ contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
 // UI Update
 function updateUI() {
   const planCount=state.doc.nodes.filter(n=>n.workflow?.type==='plan'&&n.workflow.planId===n.id).length;
-  const planLink=document.getElementById('studio-workspace');if(planLink){planLink.title=planCount+' project plans · open live workspace';planLink.setAttribute('aria-label',planLink.title);}
+  const planBtn=document.getElementById('studio-workspace');if(planBtn){planBtn.title=planCount?planCount+' project plan'+(planCount===1?'':'s')+' · focus on canvas':'No project plans on canvas yet';planBtn.setAttribute('aria-label',planBtn.title);}
   const boardName=document.getElementById('studio-board-name'),boardMeta=document.getElementById('studio-board-meta');
   if(boardName)boardName.textContent=state.doc.title;
   if(boardMeta)boardMeta.textContent=state.doc.nodes.length+' elements · '+state.doc.edges.length+' connections · Local workspace';
@@ -2023,7 +2023,11 @@ function receiveShared(msg) {
   }
   if (initial && sync.storeId && sync.storeId !== msg.storeId) { conflict(msg); return; }
   applyShared(msg);
-  if (initial) fitBoard();
+  if (initial) {
+    const targetPlanId = new URLSearchParams(location.search).get('planId');
+    const planNodes = targetPlanId ? state.doc.nodes.filter((n) => n.workflow?.planId === targetPlanId) : [];
+    fitBoard(planNodes.length ? planNodes : null);
+  }
   if (!initial && autoAcceptAI && !choreographyActive) {
     const stats = countDiffStats(state.doc);
     if (stats.total > 0) {
@@ -2300,6 +2304,12 @@ studio=mountStudio({
   getSuggestions:()=>state.replayStep===null&&state.selectedIds.size===1?contextualSuggestions(state.doc,[...state.selectedIds][0]):[],applySuggestion:applyStudioSuggestion,insert:insertStudioComponent,template:insertStudioTemplate,layout:layoutStudioBoard,smartStyle:smartStyleBoard,
   onOpen:()=>{if(!sideDrawer.classList.contains('hidden'))setDrawer(false);else fitBoard();},onClose:()=>fitBoard(),
   showAgents:()=>{setDrawer(true);document.querySelector('[data-tab="diffs"]')?.click();},showHistory:()=>{setDrawer(true);document.querySelector('[data-tab="replay"]')?.click();},toast});
+document.getElementById('studio-workspace')?.addEventListener('click', () => {
+  const planNodes = state.doc.nodes.filter((n) => n.workflow?.type);
+  if (!planNodes.length) { toast('No project plan on canvas yet — ask an AI agent to propose one'); return; }
+  fitBoard(planNodes);
+  toast('Focused project plan on canvas');
+});
 document.getElementById('menu-polish').addEventListener('click',()=>{hideMenu();polishStudioDiagram();});
 document.getElementById('component-polish').addEventListener('click',polishStudioDiagram);
 document.getElementById('menu-components').addEventListener('click',()=>{hideMenu();studio.open('components');});
