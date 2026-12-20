@@ -48,6 +48,7 @@
     <button type="button" class="menu-item" commandfor="export-dialog" command="show-modal"><span>Export Board…</span></button>
     <div class="menu-sep" role="separator"></div>
     <button type="button" class="menu-item" id="menu-toggle-grid"><span>Toggle Dot Grid</span></button>
+    <button type="button" class="menu-item" id="menu-auto-accept"><span>Auto-Accept AI Draws</span><kbd id="menu-auto-accept-state">OFF</kbd></button>
     <button type="button" class="menu-item" id="menu-cmd-palette"><span>Command Palette…</span><kbd>Ctrl+K</kbd></button>
     <button type="button" class="menu-item" id="menu-help"><span>Keyboard Shortcuts…</span><kbd>?</kbd></button>
     <button type="button" class="menu-item" id="menu-replay-live"><span>Replay Agents Live</span></button>
@@ -333,6 +334,7 @@
       <span class="stat-chip stat-mod"><i></i><span id="stat-mod">0</span></span>
       <span class="stat-chip stat-del"><i></i><span id="stat-del">0</span></span>
     </div>
+    <button type="button" id="btn-auto-accept" class="btn btn-auto-accept" aria-pressed="false" title="When ON, incoming AI agent draws are accepted directly with no green preview overlays">Auto</button>
     <button type="button" id="btn-reject-all" class="btn btn-reject" style="height:28px;font-size:0.74rem;padding:0 10px;">Reject All</button>
     <button type="button" id="btn-accept-all" class="btn btn-accept" style="height:28px;font-size:0.74rem;padding:0 10px;">Accept All</button>
   </div>

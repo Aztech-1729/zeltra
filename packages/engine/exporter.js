@@ -178,10 +178,13 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
       } else {
         const anchor = rawAlign === 'left' ? 'start' : rawAlign === 'right' ? 'end' : 'middle';
         const tx = anchor === 'start' ? x + 11 : anchor === 'end' ? x + w - 11 : cx;
+        const maxH = n.kind === 'cylinder' ? Math.max(24, h - Math.min(16, h * 0.2) * 2.2) : Math.max(24, h - 14);
+        const fitSize = Math.max(9.5, Math.min(size, maxH / Math.max(1, lines.length * 1.2)));
+        const cyAdjusted = n.kind === 'cylinder' ? cy + Math.min(16, h * 0.2) * 0.45 : cy;
         labels = lines
           .map(
             (line, i) =>
-              `<text x="${tx}" y="${cy + (i - (lines.length - 1) / 2) * size * 1.24}" fill="${labelInk}" font-size="${esc(size)}" font-family="${esc(getFontFamily(st.fontStyle))}" text-anchor="${anchor}" dominant-baseline="central">${esc(line)}</text>`
+              `<text x="${tx}" y="${cyAdjusted + (i - (lines.length - 1) / 2) * fitSize * 1.2}" fill="${labelInk}" font-size="${esc(fitSize.toFixed(1))}" font-family="${esc(getFontFamily(st.fontStyle))}" text-anchor="${anchor}" dominant-baseline="central">${esc(line)}</text>`
           )
           .join('');
       }

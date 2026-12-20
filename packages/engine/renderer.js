@@ -136,19 +136,60 @@ function getOrLoadImage(src, onImageLoad) {
   return img;
 }
 
-function drawLabel(ctx, text, cx, cy, maxW, style, color) {
+export function fitLabelLayout(ctx, text, maxW, maxH, style) {
+  const baseSize = style?.fontSize || 18;
+  const minSize = 9.5;
+  const fontStyle = style?.fontStyle || 'hand';
+  const weight = fontStyle === 'hand' ? 600 : 500;
+  const ff = getFontFamily(fontStyle);
+  const innerW = Math.max(44, maxW - 18);
+  const hasMaxH = Number.isFinite(maxH) && maxH > 0;
+  const innerH = hasMaxH ? Math.max(20, maxH - 12) : Infinity;
+
+  let size = baseSize;
+  let lines = [];
+  let lh = size * 1.18;
+
+  while (size >= minSize) {
+    ctx.font = `${weight} ${size}px ${ff}`;
+    lines = wrapText(ctx, text, innerW);
+    lh = size * 1.18;
+    const totalH = lines.length * lh;
+    const maxLineW = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
+    if (totalH <= innerH && maxLineW <= innerW + 2) break;
+    size -= 1;
+  }
+
+  size = Math.max(minSize, size);
+  ctx.font = `${weight} ${size}px ${ff}`;
+  lines = wrapText(ctx, text, innerW);
+  lh = size * 1.18;
+  if (hasMaxH && lines.length * lh > innerH) {
+    const maxLines = Math.max(1, Math.floor(innerH / lh));
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      const last = lines[maxLines - 1];
+      lines[maxLines - 1] = last.length > 2 ? `${last.slice(0, -1).trimEnd()}…` : last;
+    }
+  }
+
+  return { size, lh, lines, innerW, innerH, weight, ff };
+}
+
+function drawLabel(ctx, text, cx, cy, maxW, maxH, style, color) {
   if (!text) return;
-  const size = style?.fontSize || 18;
-  const ff = getFontFamily(style?.fontStyle || 'hand');
   const align = ['left', 'center', 'right'].includes(style?.textAlign) ? style.textAlign : 'center';
-  const innerW = Math.max(44, maxW - 22);
   ctx.save();
-  ctx.font = `${(style?.fontStyle || 'hand') === 'hand' ? 600 : 500} ${size}px ${ff}`;
+  const { size, lh, lines, innerW, innerH, weight, ff } = fitLabelLayout(ctx, text, maxW, maxH, style);
+  ctx.font = `${weight} ${size}px ${ff}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
-  const lines = wrapText(ctx, text, innerW);
-  const lh = size * 1.24;
+  if (Number.isFinite(innerH)) {
+    ctx.beginPath();
+    ctx.rect(cx - innerW / 2 - 4, cy - innerH / 2 - 4, innerW + 8, innerH + 8);
+    ctx.clip();
+  }
   const startY = cy - ((lines.length - 1) * lh) / 2;
   const tx = align === 'left' ? cx - innerW / 2 : align === 'right' ? cx + innerW / 2 : cx;
   lines.forEach((l, i) => ctx.fillText(l, tx, startY + i * lh));
@@ -302,7 +343,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
       roughLine(ctx, x + w, y + h, x, y + h, rng, roughness);
       roughLine(ctx, x, y + h, x, y, rng, roughness);
     }
-    drawLabel(ctx, node.label, x + w / 2, y + h / 2, w, st, labelInk);
+    drawLabel(ctx, node.label, x + w / 2, y + h / 2, w - 6, h - 8, st, labelInk);
   } else if (node.kind === 'diamond') {
     const t = [x + w / 2, y];
     const r = [x + w, y + h / 2];
@@ -324,7 +365,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     roughLine(ctx, r[0], r[1], b[0], b[1], rng, roughness);
     roughLine(ctx, b[0], b[1], l[0], l[1], rng, roughness);
     roughLine(ctx, l[0], l[1], t[0], t[1], rng, roughness);
-    drawLabel(ctx, node.label, x + w / 2, y + h / 2, w * 0.7, st, labelInk);
+    drawLabel(ctx, node.label, x + w / 2, y + h / 2, w * 0.64, h * 0.56, st, labelInk);
   } else if (node.kind === 'ellipse') {
     const cx = x + w / 2;
     const cy = y + h / 2;
@@ -351,7 +392,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
       }
       ctx.stroke();
     }
-    drawLabel(ctx, node.label, cx, cy, w * 0.82, st, labelInk);
+    drawLabel(ctx, node.label, cx, cy, w * 0.78, h * 0.76, st, labelInk);
   } else if (node.kind === 'cylinder') {
     const ry = Math.min(16, h * 0.2);
     const cx = x + w / 2;
@@ -374,7 +415,10 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     ctx.beginPath();
     ctx.ellipse(cx, y + h - ry, w / 2, ry, 0, 0, Math.PI);
     ctx.stroke();
-    drawLabel(ctx, node.label, cx, y + h / 2 + ry * 0.25, w, st, labelInk);
+    const bodyTop = y + ry * 1.55;
+    const bodyBottom = y + h - ry * 0.55;
+    const bodyH = Math.max(24, bodyBottom - bodyTop);
+    drawLabel(ctx, node.label, cx, bodyTop + bodyH / 2, w - 8, bodyH, st, labelInk);
   } else if (node.kind === 'sticky') {
     const fold = Math.min(18, Math.min(w, h) * 0.18);
     ctx.save();
@@ -402,7 +446,7 @@ export function renderNode(ctx, node, { isDark = false, zoom = 1, showDiff = tru
     ctx.fill();
     ctx.stroke();
 
-    drawLabel(ctx, node.label, x + w / 2, y + h / 2 - 2, w - 8, { ...st, fontStyle: st.fontStyle || 'hand' }, '#1e293b');
+    drawLabel(ctx, node.label, x + w / 2, y + h / 2 - 4, w - 10, h - 18, { ...st, fontStyle: st.fontStyle || 'hand' }, '#1e293b');
   } else if (node.kind === 'text') {
     const size = st.fontSize || 28;
     const align = ['left', 'center', 'right'].includes(st.textAlign) ? st.textAlign : 'left';

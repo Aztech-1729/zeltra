@@ -2,6 +2,12 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.2.1] — 2026-12-20
+
+### Fixed & Improved
+- **Auto-fit & clipped node labels (`@zeltra/engine`)**: Added `fitLabelLayout` so multi-line labels smoothly scale down and clip inside `rectangle`, `diamond`, `ellipse`, `cylinder` (below the top cap), and `sticky` bounds instead of overflowing across borders. Matched font scaling in SVG export (`exportToSVG`).
+- **Auto-Accept AI Draws toggle (`@zeltra/web`)**: Added a human-controlled **Auto** toggle in the PR Review bar, Menu (`Auto-Accept AI Draws`), and Command Palette (`Ctrl+K`) persisted in `localStorage`. Defaults **OFF** to keep review gating intact; when **ON**, incoming AI proposals are accepted immediately with no green dashed preview overlays (MCP `resolve_diff` remains strictly human-only / HTTP `403`).
+
 ## [0.2.0] — 2026-12-20
 
 ### Added — Full Whiteboard Editor Suite (Excalidraw Parity)

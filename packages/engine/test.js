@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDocument } from '../schema/index.js';
 import { buildStateAtStep, countDiffStats, proposeAddNode, proposeAddEdge, proposeDeleteNode, proposeEditNode, resolveAllDiffs, resolveItemDiff } from './diff.js';
+import { fitLabelLayout } from './renderer.js';
 
 test('proposes diffs, resolves accept/reject, and replays history accurately', () => {
   const doc = createDocument({ boardId: 'engine-test' });
@@ -207,4 +208,18 @@ test('SVG exports image nodes, arrowStart/arrowEnd flags, and textAlign', () => 
   const paths = biGroup[1].match(/<path d="[^"]+"/g) || [];
   assert.equal(paths.length, 2);
   assert.equal((paths[1].match(/M /g) || []).length, 4);
+});
+
+test('fitLabelLayout shrinks overflowing multi-line labels to stay inside maxH', () => {
+  const mockCtx = {
+    font: '600 18px sans-serif',
+    measureText(text) {
+      const m = /([0-9.]+)px/.exec(this.font);
+      const px = m ? Number(m[1]) : 18;
+      return { width: String(text).length * px * 0.56 };
+    },
+  };
+  const fitted = fitLabelLayout(mockCtx, 'Loopback Bridge v2\nWS + Auth + CSP\n127.0.0.1:4477', 165, 76, { fontSize: 18, fontStyle: 'hand' });
+  assert.ok(fitted.size < 18, `expected fontSize < 18, got ${fitted.size}`);
+  assert.ok(fitted.lines.length * fitted.lh <= fitted.innerH + 0.5, 'expected wrapped lines to fit inside innerH');
 });
