@@ -6,7 +6,6 @@ const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 const len=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1]);
 const move=(p,dir,d)=>[p[0]+DIR[dir][0]*d,p[1]+DIR[dir][1]*d];
 const rect=n=>({l:n.x-4,r:n.x+n.w+4,t:n.y-4,b:n.y+n.h+4});
-const interior=(p,r)=>p[0]>r.l&&p[0]<r.r&&p[1]>r.t&&p[1]<r.b;
 function clear(a,b,boxes){
   if(a[0]===b[0])return !boxes.some(r=>a[0]>r.l&&a[0]<r.r&&Math.max(a[1],b[1])>r.t&&Math.min(a[1],b[1])<r.b);
   if(a[1]===b[1])return !boxes.some(r=>a[1]>r.t&&a[1]<r.b&&Math.max(a[0],b[0])>r.l&&Math.min(a[0],b[0])<r.r);
@@ -45,6 +44,7 @@ export function routeOrthogonal(a,b,edge,nodeMap){
   let best=null,cost=Infinity;
   function consider(middle){
     const p=simplify([start,...middle,end]);
+    if(p.some(([x,y])=>x<minX-margin||x>maxX+margin||y<minY-margin||y>maxY+margin))return;
     if(!p.slice(1).every((q,i)=>clear(p[i],q,boxes)))return;
     // Stubs must not reverse into their own ports.
     if(p.length<2)return;
@@ -52,6 +52,12 @@ export function routeOrthogonal(a,b,edge,nodeMap){
     if((first[0]-start[0])*DIR[ports.from][0]+(first[1]-start[1])*DIR[ports.from][1]<=0)return;
     if((last[0]-end[0])*DIR[ports.to][0]+(last[1]-end[1])*DIR[ports.to][1]<=0)return;
     const c=pathCost(p);if(c<cost){cost=c;best=p;}
+  }
+  // Preserve the familiar central elbow when it has equal routing cost.
+  if(['east','west'].includes(ports.from)&&['east','west'].includes(ports.to)){
+    const mid=(start[0]+end[0])/2;consider([s,[mid,s[1]],[mid,t[1]],t]);
+  }else if(['north','south'].includes(ports.from)&&['north','south'].includes(ports.to)){
+    const mid=(start[1]+end[1])/2;consider([s,[s[0],mid],[t[0],mid],t]);
   }
   consider([s,[t[0],s[1]],t]);consider([s,[s[0],t[1]],t]);
   const xs=[(s[0]+t[0])/2,minX-32,maxX+32],ys=[(s[1]+t[1])/2,minY-32,maxY+32];
@@ -77,4 +83,5 @@ export function polylineGeometry(points){
   for(let i=1;i<points.length;i++){const l=len(points[i-1],points[i]);if(l>longest){longest=l;label=[(points[i-1][0]+points[i][0])/2,(points[i-1][1]+points[i][1])/2];}}
   return {startAngle:Math.atan2(start[1]-next[1],start[0]-next[0]),endAngle:Math.atan2(end[1]-prev[1],end[0]-prev[0]),lx:label[0],ly:label[1]-10};
 }
+export function orthogonalSVGPath(points){return points.map(([x,y],i)=>i===0?'M '+x+' '+y:points[i-1][1]===y?'H '+x:'V '+y).join(' ');}
 export function portVector(port){return DIR[port]||[1,0];}

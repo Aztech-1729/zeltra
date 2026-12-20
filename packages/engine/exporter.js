@@ -1,3 +1,4 @@
+import {orthogonalSVGPath} from './router.js';
 import { componentCardSVG } from './component-render.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
 import { getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderNode, resolveInk } from './renderer.js';
@@ -64,7 +65,7 @@ export function exportToSVG(doc, { isDark = true, withBackground = true } = {}) 
     if (!a || !z) return '';
     const g=getEdgeGeometry(e,nodes);if(!g)return '';
     const {x1,y1,x2,y2,startAngle,endAngle,lx,ly}=g;
-    const route=g.points?g.points.map(([x,y],i)=>(i?'L ':'M ')+x+' '+y).join(' '):g.routing==='straight'?'M '+x1+' '+y1+' L '+x2+' '+y2:'M '+x1+' '+y1+' C '+g.cx1+' '+g.cy1+' '+g.cx2+' '+g.cy2+' '+x2+' '+y2;
+    const route=g.points?orthogonalSVGPath(g.points):g.routing==='straight'?'M '+x1+' '+y1+' L '+x2+' '+y2:'M '+x1+' '+y1+' C '+g.cx1+' '+g.cy1+' '+g.cx2+' '+g.cy2+' '+x2+' '+y2;
 
     const arrowParts = [];
     if (e.arrowStart === true) arrowParts.push(arrowPath(x1, y1, startAngle));

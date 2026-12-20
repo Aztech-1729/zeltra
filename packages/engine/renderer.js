@@ -622,19 +622,7 @@ export function getEdgeGeometry(edge, nodeMap) {
     const route=routeOrthogonal(a,b,edge,nodeMap),g=polylineGeometry(route.points);
     return {x1,y1,x2,y2,dir,mx,my,cx1,cy1,cx2,cy2,routing,points:route.points,clear:route.clear,...g};
   }
-  if (routing === 'legacy-elbow') {
-    if (dir === 'h') {
-      startAngle = mx >= x1 ? Math.PI : 0;
-      endAngle = x2 >= mx ? 0 : Math.PI;
-      lx = mx;
-      ly = my - 10;
-    } else {
-      startAngle = my >= y1 ? -Math.PI / 2 : Math.PI / 2;
-      endAngle = y2 >= my ? Math.PI / 2 : -Math.PI / 2;
-      lx = mx;
-      ly = my - 10;
-    }
-  } else if (routing !== 'straight') {
+  if (routing !== 'straight') {
     const ports=edgePorts(a,b,edge),u=portVector(ports.from),v=portVector(ports.to);
     const d=Math.max(24,Math.min(500,Math.hypot(x2-x1,y2-y1)*.45));
     cx1=x1+u[0]*d;cy1=y1+u[1]*d;cx2=x2+v[0]*d;cy2=y2+v[1]*d;

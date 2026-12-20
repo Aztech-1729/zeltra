@@ -50,7 +50,7 @@ test('shared bridge protects tools, validates atomic changes and survives restar
     const snapshot=await (await fetch(base+'/api/board',{headers})).json();
     assert.equal(snapshot.revision,1);assert.equal(snapshot.doc.nodes.length,1);
     assert.equal((await fetch(base+'/packages/mcp-server/bin/bridge.js')).status,403);
-    for(const name of ['catalog.js','core.js','diagram.js','layout.js','templates.js']){
+    for(const name of ['catalog.js','core.js','diagram.js','layout.js','templates.js','suggestions.js']){
       const asset=await fetch(base+'/components/'+name);assert.equal(asset.status,200,name);assert.match(asset.headers.get('content-type'),/javascript/);await asset.text();
     }
     assert.equal((await fetch(base+'/components/installer.js')).status,403);

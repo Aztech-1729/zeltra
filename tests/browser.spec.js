@@ -205,8 +205,8 @@ test('studio library renders real icons, inserts editable components, and MCP pr
 });
 
 
-test('connector proposal edit and delete go through human review; installer rejects agent credentials',async({browser})=>{
-  test.setTimeout(60000);
+test('connector review, contextual insertion and browser-authorized upstream pack installation',async({browser})=>{
+  test.setTimeout(150000);
   const c=await browser.newContext({viewport:{width:1440,height:900}});
   try{
     const p=await c.newPage();await p.goto(url);await live(p);
@@ -227,15 +227,30 @@ test('connector proposal edit and delete go through human review; installer reje
     const s=await session(),unauthorized=await fetch(url+'/api/asset-job',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'install',target:'lucide'})});
     expect(unauthorized.status).toBe(403);
     expect(await p.evaluate(()=>window.ZeltraAI.version)).toMatch(/^\d+\.\d+\.\d+/);
-    // Select the API card using actual pointer input. Fit on fresh board and
-    // locate its center from the live canvas transform via the visible board.
-    await p.locator('[data-studio-view="components"]').click().catch(()=>{});
+    // Refit the same board with the library open, then select the API card
+    // with a real pointer at its expected center (1440x900 viewport).
     if(!await p.locator('#component-library').isVisible())await p.locator('[data-studio-view="components"]').click();
+    await p.locator('button[data-tool="select"]').click();
+    await p.evaluate(()=>window.ZeltraAI.setBoard(window.ZeltraAI.getBoard()));
+    await expect.poll(async()=>(await read()).edges.length).toBe(0);
+    await p.mouse.click(320,460);
+    const suggest=p.locator('[data-suggestion-id="core:queue"]');
+    await expect(suggest).toBeVisible();
+    await suggest.click();
+    await expect.poll(async()=>(await read()).nodes.some(n=>n.component?.id==='core:queue'&&n.diff?.state==='added')).toBe(true);
+    await p.locator('#btn-accept-all').click();
+    await expect.poll(async()=>(await read()).nodes.some(n=>n.component?.id==='core:queue'&&n.diff?.state==='committed')).toBe(true);
     await p.locator('[data-library-tab="packs"]').click();
     await p.locator('#component-query').fill('lucide');
     await expect(p.locator('[data-pack-install="lucide"]')).toBeVisible();
     // Browser authorization rejects unknown pack even with UI token.
     const invalid=await p.evaluate(async()=>{const s=await (await fetch('/api/session')).json();const r=await fetch('/api/asset-job',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'install',target:'unknown-pack'})});return r.status;});
     expect(invalid).toBe(400);
+    p.once('dialog',d=>d.accept());await p.locator('[data-pack-install="lucide"]').click();
+    await expect(p.locator('#component-job-text')).toContainText('completed',{timeout:100000});
+    await expect(p.locator('[data-pack-install="lucide"]')).toHaveText('Update');
+    await p.locator('[data-library-tab="components"]').click();
+    await p.locator('#component-pack-filter').selectOption('lucide');await p.locator('#component-query').fill('database');
+    await expect(p.locator('[data-component-id="lucide:database"]')).toBeVisible();
   }finally{await c.close();}
 });

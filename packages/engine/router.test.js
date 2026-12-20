@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocument} from '../schema/index.js';
-import {getEdgeGeometry,hitTestEdge,exportToSVG} from './index.js';
+import {getEdgeGeometry,hitTestEdge,exportToSVG,orthogonalSVGPath} from './index.js';
 const doc=createDocument({nodes:[{id:'a',x:0,y:0,w:100,h:80},{id:'b',x:400,y:0,w:100,h:80},{id:'obstacle',x:200,y:-20,w:80,h:120}],edges:[{id:'e',from:'a',to:'b',routing:'elbow',fromPort:'east',toPort:'west'}]});
 const map=()=>new Map(doc.nodes.map(n=>[n.id,n]));
 test('orthogonal route detours around a card and shares SVG and hit-test geometry',()=>{
@@ -9,7 +9,7 @@ test('orthogonal route detours around a card and shares SVG and hit-test geometr
   assert.ok(g.points.length>=4);
   assert.ok(g.points.some(p=>p[1]<=-24||p[1]>=104));
   for(let i=1;i<g.points.length;i++){const a=g.points[i-1],b=g.points[i];assert.ok(a[0]===b[0]||a[1]===b[1]);assert.ok(hitTestEdge(doc.edges[0],map(),(a[0]+b[0])/2,(a[1]+b[1])/2,1));}
-  const route=g.points.map(([x,y],i)=>(i?'L ':'M ')+x+' '+y).join(' ');
+  const route=orthogonalSVGPath(g.points);
   assert.ok(exportToSVG(doc).includes(route));
 });
 test('mixed port orientations point outward and invalidate cache after moving nodes',()=>{
