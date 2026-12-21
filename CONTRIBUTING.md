@@ -1,23 +1,24 @@
 # Contributing to Zeltra
 
-Thanks for helping build **Zeltra**! Everything here is MIT-licensed and intentionally **zero-dependency** so contributions stay fast, readable, and easy to run.
+Zeltra is MIT-licensed and keeps zero runtime dependencies across all published packages.
 
-## Local Setup
+## Local setup
 
-Requires **Node.js >= 20**. No `npm install` needed to run or test Zeltra `v0.4.1`!
+Requires Node.js >= 20. `npm install` is only needed if you are rebuilding the compressed native icon archive (`npm run assets:index`).
 
 ```bash
 git clone https://github.com/Aztech-1729/zeltra.git
 cd zeltra
-npm start        # http://127.0.0.1:4477 (+ ws://127.0.0.1:4477, bridge v5)
-npm test         # Run all 73 unit & integration tests
-npm run demo     # Stream a live WebSocket AI agent diff (while `npm start` runs)
-npm run pack:mcp # Dry-run standalone npm bundle for zeltra-mcp
+npm start        # http://127.0.0.1:4477 (bridge v5)
+npm test         # Run unit & integration tests (87/87)
+npm run demo     # Stream a live agent diff (while `npm start` runs)
+npm run pack:mcp # Dry-run standalone zeltra-mcp tarball
 ```
 
 ## Guidelines
-- Keep **zero runtime dependencies** across `schema`, `engine`, `components`, `web`, and `mcp-server`.
+
+- Keep zero runtime dependencies in `schema`, `engine`, `components`, `web`, and `mcp-server`.
 - Preserve the human-only `resolve_diff` HTTP `403` gate and canvas-only architecture (no `/workspace.html`).
-- Validate any `.zeltra.json` changes in `packages/schema` and add matching regression tests.
-- Make sure `npm test` passes (87/87) and the MCP stdio handshake exposes all 22 tools and exits cleanly when stdin closes.
-- Open a clear PR describing what changed and include screenshots for UI changes.
+- Update `packages/schema` and add regression tests for any `.zeltra.json` changes.
+- Confirm `npm test` passes (87/87) and the MCP stdio server exposes 22 tools, 3 resources, and 3 prompts, exiting cleanly on stdin close.
+- Open a clear PR describing what changed, with screenshots for UI changes.
