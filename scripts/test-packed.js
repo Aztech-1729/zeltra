@@ -24,7 +24,7 @@ try{
   assert.equal(out.find(x=>x.id===3).result.isError,true);
   assert.equal(JSON.parse(out.find(x=>x.id===4).result.content[0].text).component.id,'core:mongodb');
   assert.equal(out.find(x=>x.id===5).result.tools.length,22);
-  assert.equal(out.find(x=>x.id===9).result.resources.length,0);
+  assert.equal(out.find(x=>x.id===9).result.resources.length,3);
   assert.equal(out.find(x=>x.id===10).result.structuredContent.kind,'zeltra-workspace');
   assert.match(out.find(x=>x.id===10).result.structuredContent.localUrl,/^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.match(out.find(x=>x.id===10).result.structuredContent.svg,/<svg/);
