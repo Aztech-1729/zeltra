@@ -2,11 +2,14 @@
 // Zeltra local MCP CLI: all processes share a single loopback bridge.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBridge, discoverBridge } from './bridge.js';
 import { runGitCommand } from './git.js';
+import { runDoctor, formatDoctorReport } from './doctor.js';
 import { repositoryArchitecture,buildArchitectureProposal } from './architecture.js';
 import {WORKSPACE_TOOLS,createWorkspaceView,launchWorkspace,workspaceToolResult} from './workspace.js';
 
@@ -21,6 +24,82 @@ const rawPort = process.env.ZELTRA_PORT;
 const PORT = rawPort === undefined ? 4477 : (/^\d+$/.test(rawPort) ? Number(rawPort) : NaN);
 const SERVE_MODE = process.argv.includes('--serve');
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error('Invalid ZELTRA_PORT');
+
+const doctorIndex = process.argv.indexOf('--doctor');
+const exportIndex = process.argv.indexOf('--export');
+if (doctorIndex >= 0) {
+  const report = await runDoctor({ port: PORT, stateFile: process.env.ZELTRA_STATE_FILE, pkgRoot, isBundled, vendorRoot, version: VERSION });
+  if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+  else console.log(formatDoctorReport(report));
+  process.exitCode = report.ok ? 0 : 1;
+} else if (exportIndex >= 0) {
+  try {
+    const argv = process.argv.slice(exportIndex + 1);
+    const outFile = argv[0];
+    if (!outFile || outFile.startsWith('-') || outFile.includes('\0')) throw Error('Usage: zeltra-mcp --export <out.svg|out.mmd|out.excalidraw|out.json> [--theme dark|light] [--input <board.json>] [--show-diff]');
+    const ext = path.extname(outFile).toLowerCase();
+    if (!['.svg', '.mmd', '.mermaid', '.excalidraw', '.json'].includes(ext)) throw Error('Unsupported export extension "' + (ext || '(none)') + '". Use .svg, .mmd, .mermaid, .excalidraw, or .json');
+    let theme = 'light', inputFile = null, showDiff = false;
+    for (let i = 1; i < argv.length; i++) {
+      if (argv[i] === '--theme') {
+        theme = argv[++i];
+        if (!['light', 'dark'].includes(theme)) throw Error('Invalid --theme value; expected light or dark');
+      } else if (argv[i] === '--input') {
+        inputFile = argv[++i];
+        if (!inputFile || inputFile.includes('\0')) throw Error('Invalid --input file path');
+      } else if (argv[i] === '--show-diff') {
+        showDiff = true;
+      } else throw Error('Unknown --export flag: ' + argv[i]);
+    }
+    const [expEngine, expSchema] = await Promise.all([
+      import(isBundled ? '../vendor/engine/index.js' : '../../engine/index.js'),
+      import(isBundled ? '../vendor/schema/index.js' : '../../schema/index.js'),
+    ]);
+    let rawDoc;
+    if (inputFile) {
+      const parsed = JSON.parse(fs.readFileSync(path.resolve(inputFile), 'utf8'));
+      rawDoc = parsed?.doc && typeof parsed.doc === 'object' ? parsed.doc : parsed;
+    } else {
+      let loaded = false;
+      if (PORT > 0) {
+        try {
+          const s = await discoverBridge(PORT);
+          const r = await fetch('http://127.0.0.1:' + s.port + '/api/board', { headers: { Authorization: 'Bearer ' + s.token, Connection: 'close' }, signal: AbortSignal.timeout(5000) });
+          if (r.ok) { rawDoc = (await r.json()).doc; loaded = true; }
+          else { await r.body?.cancel?.(); }
+        } catch (e) {
+          if (e.code === 'ZELTRA_INCOMPATIBLE') throw e;
+        }
+      }
+      if (!loaded) {
+        const statePath = process.env.ZELTRA_STATE_FILE || (PORT > 0 ? path.join(os.homedir(), '.zeltra', 'board-' + PORT + '.json') : null);
+        if (!statePath || statePath === ':memory:' || !fs.existsSync(statePath)) {
+          throw Error('No live bridge on port ' + PORT + ' and no saved board file found. Start --serve or pass --input <board.json>.');
+        }
+        const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        rawDoc = parsed?.doc && typeof parsed.doc === 'object' ? parsed.doc : parsed;
+      }
+    }
+    const check = expSchema.validateDocument(rawDoc);
+    if (!check.ok) throw Error('Invalid board document: ' + check.errors.join('; ').slice(0, 500));
+    const doc = check.document;
+    let output;
+    if (ext === '.svg') output = expEngine.exportToSVG(doc, { isDark: theme === 'dark', showDiff });
+    else if (ext === '.mmd' || ext === '.mermaid') output = expEngine.exportMermaid(doc);
+    else if (ext === '.excalidraw') output = JSON.stringify(expEngine.exportExcalidraw(doc), null, 2);
+    else output = JSON.stringify(doc, null, 2);
+    const dest = path.resolve(outFile);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const tmp = dest + '.' + crypto.randomUUID() + '.tmp';
+    try { fs.writeFileSync(tmp, output, { flag: 'wx', flush: true }); fs.renameSync(tmp, dest); }
+    finally { try { fs.unlinkSync(tmp); } catch {} }
+    console.log(JSON.stringify({ ok: true, output: dest, format: ext.slice(1), theme, nodes: doc.nodes.length, edges: doc.edges.length, bytes: Buffer.byteLength(output) }));
+    process.exitCode = 0;
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+  }
+} else {
 const engineMod = await import(isBundled ? '../vendor/engine/index.js' : '../../engine/index.js');
 const schemaMod = await import(isBundled ? '../vendor/schema/index.js' : '../../schema/index.js');
 const registryMod=await import(isBundled?'../vendor/components/registry.js':'../../components/registry.js');
@@ -193,10 +272,59 @@ function handleToolCall(doc, name, args = {}) {
 }
 
 
+const RESOURCES = [
+  { uri: 'zeltra://board/current', name: 'Current Board', description: 'Live authoritative .zeltra.json board document.', mimeType: 'application/json' },
+  { uri: 'zeltra://board/svg', name: 'Current Board SVG', description: 'Clean dark-theme SVG vector export of the current board.', mimeType: 'image/svg+xml' },
+  { uri: 'zeltra://plans/current', name: 'Current Project Plans', description: 'Markdown checklist summary of all project plans on the canvas.', mimeType: 'text/markdown' },
+];
+
+const PROMPTS = [
+  {
+    name: 'explain-repo',
+    description: 'Map a repository architecture, sequence flow, and summary directly onto the live Zeltra canvas.',
+    arguments: [{ name: 'focus', description: 'Optional subsystem or directory to focus on', required: false }],
+  },
+  {
+    name: 'architecture-review',
+    description: 'Review the current Zeltra board and propose visual diffs highlighting bottlenecks and risks with a custom colored cursor.',
+    arguments: [{ name: 'area', description: 'Optional component or flow to review', required: false }],
+  },
+  {
+    name: 'security-audit',
+    description: 'Audit trust boundaries, auth gates, and potential threats on the canvas as reviewable proposals without auto-approving.',
+    arguments: [{ name: 'scope', description: 'Optional threat-model scope or boundary', required: false }],
+  },
+];
+
+function buildPrompt(name, args = {}) {
+  const focus = typeof args.focus === 'string' && args.focus.trim() ? args.focus.trim() : 'the entire repository';
+  const area = typeof args.area === 'string' && args.area.trim() ? args.area.trim() : 'all core services and data flows';
+  const scope = typeof args.scope === 'string' && args.scope.trim() ? args.scope.trim() : 'the full system architecture';
+  if (name === 'explain-repo') {
+    return {
+      description: 'Explain repository architecture on the live Zeltra canvas',
+      messages: [{ role: 'user', content: { type: 'text', text: `Map ${focus} onto the live Zeltra canvas:\n1. Read the current board with get_board (or zeltra://board/current).\n2. Resolve real vendor/tech icons via resolve_components/search_components.\n3. Propose a clean layered architecture via propose_diagram with your custom cursor (move_agent_cursor with role, color, label).\n4. Add a concise sequence flow via propose_typed_diagram (diagramType: "sequence") and validate with validate_diagram.\n5. Summarize findings and leave all proposals pending human review.` } }],
+    };
+  }
+  if (name === 'architecture-review') {
+    return {
+      description: 'Propose reviewable architecture improvements on Zeltra',
+      messages: [{ role: 'user', content: { type: 'text', text: `Review ${area} on the live Zeltra board:\n1. Inspect zeltra://board/current and validate_diagram.\n2. Move a custom cursor (e.g. agentId: "agt_review", role: "Arch Reviewer", color: "#f59e0b") to each component as you analyze it.\n3. Use propose_diagram_diff to highlight bottlenecks, single points of failure, missing caches/retries, or observability gaps with clear reason strings.\n4. Dismiss your cursor (active: false) when finished and ask the human to Accept or Reject in the UI.` } }],
+    };
+  }
+  if (name === 'security-audit') {
+    return {
+      description: 'Annotate trust boundaries and threats on Zeltra without auto-approving',
+      messages: [{ role: 'user', content: { type: 'text', text: `Perform a security audit of ${scope} on the live Zeltra canvas:\n1. Read zeltra://board/current and trace external inputs, auth tokens, persistence, and privilege boundaries.\n2. Use a custom cursor (e.g. agentId: "agt_sec", role: "Security Auditor", color: "#f43f5e") to guide attention live.\n3. Propose trust-boundary frames, threat notes, and hardening recommendations via propose_diagram_diff — NEVER attempt to bypass or auto-approve resolve_diff (human review is mandatory).\n4. Summarize risks by severity and dismiss your cursor when done.` } }],
+    };
+  }
+  return null;
+}
+
 let bridge, session;
 async function connect() {
   const candidate = createBridge({port:PORT, root:PACKAGES_ROOT, makeDocument:buildShowcaseDocument,
-    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, workspaceView,launchWorkspace,humanTaskUpdate:(doc,args)=>workflowMod.updateTaskStatus(doc,args,{actor:'human'}), packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
+    validate:schemaMod.validateDocument, runTool:handleToolCall, stateFile:process.env.ZELTRA_STATE_FILE, catalog:registry, version:VERSION, workspaceView,launchWorkspace,humanTaskUpdate:(doc,args)=>workflowMod.updateTaskStatus(doc,args,{actor:'human'}),countDiffStats:engineMod.countDiffStats, packJobs:createPackJobs({cli:fileURLToPath(import.meta.url),targets:registry.packs().available.filter(p=>p.eligible&&!p.bundled).map(p=>p.id)})});
   try {
     session = await candidate.start();
     bridge = candidate;
@@ -292,10 +420,29 @@ if (SERVE_MODE) {
       try {
         if (method==='initialize') {
           const requested=params?.protocolVersion;
-          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{}},instructions:'Everything lives directly on the live Zeltra canvas (http://127.0.0.1:'+(session?.port||PORT||4477)+'/). For project plans use propose_project_plan, then show_workspace with openBrowser=true (reuses any open canvas window or launches a floating Chromium/Chrome/Edge app window). Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
+          reply(id,{protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(requested)?requested:'2024-11-05',serverInfo:{name:'zeltra-mcp',version:VERSION},capabilities:{tools:{},resources:{},prompts:{}},instructions:'Everything lives directly on the live Zeltra canvas (http://127.0.0.1:'+(session?.port||PORT||4477)+'/). For project plans use propose_project_plan, then show_workspace with openBrowser=true (reuses any open canvas window or launches a floating Chromium/Chrome/Edge app window). Update accepted tasks via update_task_status with real evidence and expectedVersion. For diagrams use propose_diagram and validate_diagram. Human review is required for structural changes.'});
         }
-        else if(method==='resources/list')reply(id,{resources:[]});
-        else if(method==='resources/read')fail(id,-32602,'Unknown resource');
+        else if(method==='resources/list')reply(id,{resources:RESOURCES});
+        else if(method==='resources/read'){
+          const uri=params?.uri;
+          if(!RESOURCES.some(r=>r.uri===uri))return fail(id,-32602,'Unknown resource');
+          const raw=await tool('get_board',{});
+          if(uri==='zeltra://board/current')reply(id,{contents:[{uri,mimeType:'application/json',text:raw}]});
+          else if(uri==='zeltra://board/svg'){
+            const doc=JSON.parse(raw);
+            reply(id,{contents:[{uri,mimeType:'image/svg+xml',text:exportToSVG(doc,{isDark:true,showDiff:false})}]});
+          }else{
+            const doc=JSON.parse(raw),plans=workflowMod.projectPlans(doc);
+            const md=plans.length?plans.map(p=>workflowMod.projectPlanMarkdown(p)).join('\n\n---\n\n'):'# Project Plans\n\nNo project plans on the current board yet.\n';
+            reply(id,{contents:[{uri,mimeType:'text/markdown',text:md}]});
+          }
+        }
+        else if(method==='prompts/list')reply(id,{prompts:PROMPTS});
+        else if(method==='prompts/get'){
+          const prompt=buildPrompt(params?.name,params?.arguments);
+          if(!prompt)return fail(id,-32602,'Unknown prompt');
+          reply(id,prompt);
+        }
         else if (method==='ping') reply(id,{});
         else if (method==='tools/list') reply(id,{tools:TOOLS});
         else if (method==='tools/call') {
@@ -309,4 +456,5 @@ if (SERVE_MODE) {
   rl.on('close',()=>{queue.finally(()=>{bridge?.close();});});
 }
 
+}
 }

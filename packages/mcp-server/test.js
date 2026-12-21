@@ -273,3 +273,111 @@ test('independent stdio sessions share a detached owner and recover it after exi
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });
+
+test('rich /health telemetry exposes safe metrics without leaking tokens or paths',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-health-')),stateFile=path.join(dir,'secret-board.json');
+  const b=createBridge({...opts,stateFile,version:'0.5.0-test'});
+  try{
+    const s=await b.start(),base='http://127.0.0.1:'+s.port;
+    const h0=await (await fetch(base+'/health')).json();
+    assert.equal(h0.ok,true);
+    assert.equal(h0.service,'zeltra-bridge-v5');
+    assert.equal(h0.version,'0.5.0-test');
+    assert.equal(h0.clients,0);
+    assert.equal(h0.activeCursors,0);
+    assert.equal(h0.revision,0);
+    assert.equal(h0.nodes,0);
+    assert.equal(h0.edges,0);
+    assert.deepEqual(h0.pending,{added:0,modified:0,deleted:0,total:0});
+    assert.ok(Number.isFinite(h0.uptimeMs)&&h0.uptimeMs>=0);
+
+    b.call('move_agent_cursor',{agentId:'agt_arch',x:40,y:80,role:'Arch'});
+    b.call('propose_diagram_diff',{node:{id:'health_n1',label:'SecretTitleXYZ',diff:{state:'added'}}});
+    const h1=await (await fetch(base+'/health')).json();
+    assert.equal(h1.activeCursors,1);
+    assert.equal(h1.revision,1);
+    assert.equal(h1.nodes,1);
+    assert.equal(h1.pending.added,1);
+    assert.equal(h1.pending.total,1);
+
+    const raw=JSON.stringify(h1);
+    assert.ok(!raw.includes(s.token));
+    assert.ok(!raw.includes('secret-board.json'));
+    assert.ok(!raw.includes('SecretTitleXYZ'));
+    assert.ok(!raw.includes(dir));
+  }finally{b.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('MCP resources, prompts, 22 tools, --doctor, and --export work cleanly',()=>{
+  const cli=fileURLToPath(new URL('./bin/zeltra-mcp.js',import.meta.url));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'zeltra-cli-'));
+  const env={...process.env,ZELTRA_PORT:'0',ZELTRA_STATE_FILE:':memory:',ZELTRA_TEST_MINIMAL_ASSETS:'1'};
+  try{
+    const reqs=[
+      {jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26'}},
+      {jsonrpc:'2.0',id:2,method:'tools/list',params:{}},
+      {jsonrpc:'2.0',id:3,method:'resources/list',params:{}},
+      {jsonrpc:'2.0',id:4,method:'resources/read',params:{uri:'zeltra://board/current'}},
+      {jsonrpc:'2.0',id:5,method:'resources/read',params:{uri:'zeltra://board/svg'}},
+      {jsonrpc:'2.0',id:6,method:'resources/read',params:{uri:'zeltra://plans/current'}},
+      {jsonrpc:'2.0',id:7,method:'resources/read',params:{uri:'zeltra://missing'}},
+      {jsonrpc:'2.0',id:8,method:'prompts/list',params:{}},
+      {jsonrpc:'2.0',id:9,method:'prompts/get',params:{name:'explain-repo',arguments:{focus:'packages/mcp-server'}}},
+      {jsonrpc:'2.0',id:10,method:'prompts/get',params:{name:'architecture-review',arguments:{}}},
+      {jsonrpc:'2.0',id:11,method:'prompts/get',params:{name:'security-audit',arguments:{scope:'bridge'}}},
+      {jsonrpc:'2.0',id:12,method:'prompts/get',params:{name:'unknown-prompt'}},
+    ];
+    const mcp=spawnSync(process.execPath,[cli],{env,input:reqs.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8',timeout:20000,windowsHide:true});
+    assert.equal(mcp.status,0,mcp.stderr);
+    const byId=new Map(mcp.stdout.trim().split('\n').map(l=>{const o=JSON.parse(l);return [o.id,o];}));
+    assert.deepEqual(byId.get(1).result.capabilities,{tools:{},resources:{},prompts:{}});
+    assert.equal(byId.get(2).result.tools.length,22);
+    assert.deepEqual(byId.get(3).result.resources.map(r=>r.uri),['zeltra://board/current','zeltra://board/svg','zeltra://plans/current']);
+    const boardJson=JSON.parse(byId.get(4).result.contents[0].text);
+    assert.ok(Array.isArray(boardJson.nodes));
+    assert.match(byId.get(5).result.contents[0].text,/<svg/);
+    assert.equal(byId.get(5).result.contents[0].mimeType,'image/svg+xml');
+    assert.match(byId.get(6).result.contents[0].text,/Project Plan/i);
+    assert.equal(byId.get(7).error.code,-32602);
+    assert.deepEqual(byId.get(8).result.prompts.map(p=>p.name),['explain-repo','architecture-review','security-audit']);
+    assert.match(byId.get(9).result.messages[0].content.text,/packages\/mcp-server/);
+    assert.match(byId.get(10).result.messages[0].content.text,/propose_diagram_diff/);
+    assert.match(byId.get(11).result.messages[0].content.text,/resolve_diff/);
+    assert.equal(byId.get(12).error.code,-32602);
+
+    // --doctor --json (read-only)
+    const docRun=spawnSync(process.execPath,[cli,'--doctor','--json'],{env,encoding:'utf8',timeout:15000,windowsHide:true});
+    assert.equal(docRun.status,0,docRun.stderr);
+    const docJson=JSON.parse(docRun.stdout);
+    assert.equal(docJson.ok,true);
+    assert.equal(docJson.node.ok,true);
+    assert.equal(docJson.protocol,'zeltra-bridge-v5');
+    assert.equal(docJson.board.mode,'memory');
+
+    // --export .svg / .json / .mmd / .excalidraw from --input
+    const inputPath=path.join(dir,'in.zeltra.json');
+    const sample=createDocument({title:'CLI Export Test',nodes:[createNode({id:'n1',label:'API'}),createNode({id:'n2',label:'DB',kind:'cylinder',x:300})]});
+    fs.writeFileSync(inputPath,JSON.stringify(sample));
+
+    for(const [file,check] of [
+      ['out.svg',t=>assert.match(t,/<svg/)],
+      ['out.json',t=>assert.equal(JSON.parse(t).nodes.length,2)],
+      ['out.mmd',t=>assert.match(t,/flowchart|graph/i)],
+      ['out.excalidraw',t=>assert.equal(JSON.parse(t).type,'excalidraw')],
+    ]){
+      const out=path.join(dir,file);
+      const ex=spawnSync(process.execPath,[cli,'--export',out,'--theme','dark','--input',inputPath],{env,encoding:'utf8',timeout:15000,windowsHide:true});
+      assert.equal(ex.status,0,ex.stderr);
+      const summary=JSON.parse(ex.stdout);
+      assert.equal(summary.ok,true);
+      assert.equal(summary.nodes,2);
+      check(fs.readFileSync(out,'utf8'));
+    }
+
+    // Reject unsupported extension and invalid theme
+    const badExt=spawnSync(process.execPath,[cli,'--export',path.join(dir,'out.pdf'),'--input',inputPath],{env,encoding:'utf8',timeout:15000,windowsHide:true});
+    assert.notEqual(badExt.status,0);
+    const badTheme=spawnSync(process.execPath,[cli,'--export',path.join(dir,'out2.svg'),'--theme','neon','--input',inputPath],{env,encoding:'utf8',timeout:15000,windowsHide:true});
+    assert.notEqual(badTheme.status,0);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

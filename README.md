@@ -63,8 +63,8 @@ Loop around any component with the red **Circle-to-Edit (`C`)** lasso, attach an
   <img src="docs/images/demo-circle-replay-v041.gif" alt="Zeltra Circle-to-Edit and Time-Travel Replay Animation" width="100%" />
 </p>
 
-### 4. Full Offline Whiteboard Editor (`v0.4.1`)
-Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order, Group/Ungroup, Lock/Unlock, Delete), **image paste & drag-drop**, **15 drawing tools** (`Select`, `Pan`, `Rectangle`, `Diamond`, `Ellipse`, `Cylinder`, `Sticky`, `Frame`, `Arrow`, `Line`, `Freehand Pen`, `Text`, `Image`, `Circle-to-Edit`, `Eraser`), floating **Properties Inspector**, **8-handle resize**, **Undo/Redo**, **Snap-to-Grid**, **Command Palette (`Ctrl+K`)**, **Keyboard Shortcuts (`?`)**, dark/light obsidian parity (including DB cylinders, SVG `<clipPath>` rounded cards, frames & edge pills), and a responsive zero-overlap HUD (`760px–1440px`) — all offline with zero external CDNs.
+### 4. Full Offline Whiteboard Editor (`v0.5.0`)
+Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order, Group/Ungroup, Lock/Unlock, Distribute H/V, Delete), **interactive Live Minimap** (with live AI cursor dots & click/drag pan), **Smart Magnetic Alignment Guides**, **Keynote Presentation Mode (`Shift+P`)**, **live `0.25x–10x` replay speed slider + `Auto-Cam`**, **image paste & drag-drop**, **15 drawing tools**, floating **Properties Inspector**, **8-handle resize**, **Undo/Redo**, **Snap-to-Grid**, **Command Palette (`Ctrl+K`)**, **Keyboard Shortcuts (`?`)**, **lossless embedded-scene SVG (`<desc id="zeltra-scene">`)**, **Mermaid `sequenceDiagram` + flowchart round-trip**, **`zeltra-mcp --doctor` & `--export`**, and **native MCP `resources` & `prompts`** — all offline with zero external CDNs.
 
 ---
 
@@ -73,10 +73,10 @@ Right-click **context menu** (Cut, Copy, Paste, Copy PNG, Duplicate, Layer Order
 Requires **Node.js >= 20** — zero dependencies, zero API keys.
 
 ```bash
-npx -y zeltra-mcp@0.4.1 --serve
+npx -y zeltra-mcp@0.5.0 --serve
 ```
 
-Open **`http://127.0.0.1:4477`** in your browser. (Also available on GitHub Packages as `@aztech-1729/zeltra-mcp@0.4.1` and VS Code extension `zeltra-local-0.4.1.vsix` on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest).)
+Open **`http://127.0.0.1:4477`** in your browser. (Also available on GitHub Packages as `@aztech-1729/zeltra-mcp@0.5.0` and VS Code extension `zeltra-local-0.5.0.vsix` on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest).)
 
 ### Run From Source
 
@@ -276,7 +276,7 @@ zeltra/
 │   ├── components/                  # Offline catalog (590,479 icons / 296 collections) & compilers
 │   ├── web/                         # Full-screen Zeltra UI (dark/light, Diffs, Plans, Scrubber)
 │   └── mcp-server/                  # zeltra-mcp — zero-dep stdio MCP server + WebSocket bridge (v5)
-├── extensions/vscode/               # VS Code extension (zeltra-local-0.4.1.vsix)
+├── extensions/vscode/               # VS Code extension (zeltra-local-0.5.0.vsix)
 ├── skills/zeltra/SKILL.md           # Reusable Agent Skill definition
 ├── benchmarks/                      # Reproducible diagram & large-board benchmarks
 ├── scripts/live-agent-demo.js       # External WebSocket live-agent demo
@@ -309,7 +309,7 @@ Import `.mmd`, `.mermaid`, `.excalidraw` and `.zeltra.json` using the board Menu
 
 ## VS Code extension
 
-See [extensions/vscode](extensions/vscode/README.md) for `zeltra-local-0.4.1.vsix` (available on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest)) and local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
+See [extensions/vscode](extensions/vscode/README.md) for `zeltra-local-0.5.0.vsix` (available on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest)) and local Extension Development Host setup. Commands open the board, generate tracked-workspace architecture, save a snapshot and commit it. No Marketplace publication is claimed.
 
 ## Verification and protected branches
 
@@ -329,7 +329,7 @@ See [extensions/vscode](extensions/vscode/README.md) for `zeltra-local-0.4.1.vsi
 Zeltra's default agent output is now editable presentation cards, not sketch-style shapes. Use `propose_diagram` with a title, subtitle, kicker, optional footer, and semantic node fields `title`, `body`, `eyebrow`, `role` and `component`. It automatically sizes text, compares directional layouts, places deliverables/notes, and returns a quality report. The existing visual review workflow remains mandatory. Older standalone agent graph batches are automatically styled and laid out; use `layout:"manual"` to retain coordinates or `design:"sketch"` to retain the sketch aesthetic. Explicit semantic diamonds and cylinders remain shapes. The Studio **Polish diagram** action restyles and arranges committed unlocked elements with undo. Use light/dark clean exports with optional review markings. The layout and QA pipeline is deterministic and offline, not an external LLM swarm; dense or unusual diagrams may still need human adjustment. See `packages/components/professional-fixture.js` for the reference composition and `professional.test.js` for regression criteria.
 
 ## Complete compressed native library — one install
-The published `npx -y zeltra-mcp@0.4.1 --serve` package contains a **lossless seekable Brotli-compressed archive of all 590,479 supported native icon entries across 296 collections** (`850.3 MB → 94.2 MB`, **88.92%** smaller), plus the 196 curated core components. Iconify 2.2.572 and Lobe 1.107.0 are pinned *build-time* data inputs only. The published package has zero external runtime dependencies, no API keys, no first-run asset downloads, and no decompression of the whole catalog to disk. Normal installation needs only the single Zeltra tarball.
+The published `npx -y zeltra-mcp@0.5.0 --serve` package contains a **lossless seekable Brotli-compressed archive of all 590,479 supported native icon entries across 296 collections** (`850.3 MB → 94.2 MB`, **88.92%** smaller), plus the 196 curated core components. Iconify 2.2.572 and Lobe 1.107.0 are pinned *build-time* data inputs only. The published package has zero external runtime dependencies, no API keys, no first-run asset downloads, and no decompression of the whole catalog to disk. Normal installation needs only the single Zeltra tarball.
 
 - Exact stable IDs, aliases, transformations, canonical vector geometry, source revision and license metadata are preserved. Identical geometry is deduplicated within each collection.
 - The compressed searchable name index loads once. Independently Brotli-compressed blocks are read by offset; the runtime caches at most 24 decoded blocks with an estimated 8 MiB cache budget. This budget applies to vector blocks, not total process memory.

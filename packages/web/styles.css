@@ -1188,7 +1188,7 @@ dialog[open]::backdrop { opacity: 1; }
 .pack-install-all{padding:10px;text-align:center}
 .inspector{left:90px;top:148px;max-height:calc(100vh - 234px)}
 .bottom-left{left:12px}
-body.studio-library-open .timeline-bar{left:calc((100vw - min(370px,31vw) + 72px)/2);max-width:calc(100vw - min(370px,31vw) - 230px)}
+body.studio-library-open .timeline-bar{left:calc((100vw - min(370px,31vw) + 210px)/2);width:min(510px,calc(100vw - min(370px,31vw) - 360px));max-width:calc(100vw - min(370px,31vw) - 340px)}
 @media(min-width:1181px){.top-center{max-width:calc(100vw - 470px)}.toolbar{gap:1px}.tool-btn{width:33px}}
 @media(max-width:1180px){.studio-board-info{max-width:calc(100vw - 120px)}.studio-local{font-size:.55rem;padding:3px 5px;letter-spacing:.05em}body.studio-library-open .studio-board-info{max-width:calc(100vw - 410px)}}
 @media(max-width:1020px){.studio-rail{top:116px;bottom:114px}.studio-board-info{top:116px;max-width:calc(100vw - 110px)}body.studio-library-open .studio-board-info{max-width:calc(100vw - 470px)}.component-library{top:116px;bottom:115px;width:min(365px,45vw)}.inspector{top:180px;max-height:calc(100vh - 294px)}body.studio-library-open .timeline-bar{left:50%;max-width:calc(100vw - 24px)}}
@@ -1295,4 +1295,83 @@ body:has(#conflict-bar:not(.hidden)) .diff-bar { top: 124px; }
 @media (min-width: 1121px) and (max-width: 1300px) {
   .conflict-bar { top: 140px; left: 94px; transform: none; max-width: calc(100vw - 110px); }
   body:has(#conflict-bar:not(.hidden)) .diff-bar { top: 190px; }
+}
+
+/* Interactive Live Minimap (v0.5.0) — cleanly stacked above MCP badge, hidden when crowded */
+.minimap-wrap {
+  position: fixed;
+  right: 14px;
+  bottom: 54px;
+  width: 176px;
+  height: 112px;
+  padding: 4px;
+  z-index: 27;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: crosshair;
+  transition: opacity 0.16s var(--ease-ui), transform 0.16s var(--ease-ui);
+}
+.minimap-wrap.hidden { display: none; }
+.minimap-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+body.studio-library-open .minimap-wrap {
+  right: calc(min(370px, 31vw) + 24px);
+  bottom: 66px;
+}
+body:has(#side-drawer:not(.hidden)) .minimap-wrap {
+  right: 344px;
+  bottom: 66px;
+}
+@media (max-width: 1120px) {
+  .minimap-wrap { display: none; }
+}
+
+/* Keynote Presentation Mode (v0.5.0) */
+.present-btn { gap: 5px; height: 36px; padding: 0 11px; font-size: 0.78rem; }
+@media (max-width: 980px) {
+  .present-btn span { display: none; }
+  .present-btn { width: 36px; padding: 0; }
+}
+.present-bar {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+}
+.present-bar.hidden { display: none; }
+.present-bar .btn { height: 30px; padding: 0 11px; font-size: 0.76rem; border-radius: 999px; }
+.present-meta {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text);
+  padding: 0 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+body.presenting .studio-rail,
+body.presenting .studio-board-info,
+body.presenting .top-left,
+body.presenting .top-center,
+body.presenting .top-right,
+body.presenting .inspector,
+body.presenting .diff-bar,
+body.presenting .conflict-bar,
+body.presenting .review-card,
+body.presenting .side-drawer,
+body.presenting .component-library,
+body.presenting .bottom-left,
+body.presenting .bottom-right,
+body.presenting .timeline-bar,
+body.presenting .minimap-wrap {
+  display: none !important;
 }
