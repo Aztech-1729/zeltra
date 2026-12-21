@@ -109,8 +109,20 @@ export async function discoverBridge(port){
   return s;
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.4.1',workspaceView,launchWorkspace,humanTaskUpdate}){
+function defaultDiffStats(doc){
+  let added=0,modified=0,deleted=0;
+  for(const item of [...(doc.nodes||[]),...(doc.edges||[])]){
+    const s=item.diff?.state;
+    if(s==='added')added++;
+    else if(s==='modified')modified++;
+    else if(s==='deleted')deleted++;
+  }
+  return {added,modified,deleted,total:added+modified+deleted};
+}
+
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.5.0',workspaceView,launchWorkspace,humanTaskUpdate,countDiffStats=defaultDiffStats}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set(), liveCursors=new Map();
+  const startedAt=Date.now();
   let store,session,lastLaunch=0,cursorSeq=0,cursorTimer=null;
   const rootReal=fs.realpathSync(root);
   function allowed(req){
@@ -266,7 +278,22 @@ export function createBridge({port=4477,root,makeDocument,validate,runTool,state
         if(req.headers.origin||req.headers['sec-fetch-site'])return json(res,403,{error:'Use the same-origin browser UI'});
         return json(res,200,session);
       }
-      if(url.pathname==='/health'&&req.method==='GET')return json(res,200,{ok:true,clients:pruneClients()});
+      if(url.pathname==='/health'&&req.method==='GET'){
+        expireCursors();
+        const current=store.get();
+        return json(res,200,{
+          ok:true,
+          service:MAGIC,
+          version,
+          clients:pruneClients(),
+          activeCursors:liveCursors.size,
+          revision:current.revision,
+          nodes:current.doc.nodes.length,
+          edges:current.doc.edges.length,
+          pending:countDiffStats(current.doc),
+          uptimeMs:Math.max(0,Date.now()-startedAt),
+        });
+      }
       if(url.pathname==='/api/workspace'){
         if(!workspaceView)return json(res,404,{error:'Workspace unavailable'});
         if(!same(req.headers.authorization,'Bearer '+browserToken)||req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-mode']!=='cors')return json(res,403,{error:'Same-origin browser workspace authorization required'});

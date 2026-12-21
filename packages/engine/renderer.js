@@ -1259,3 +1259,49 @@ export function hitTestNode(node, px, py, pad = 6, edgeOrHeader = false) {
   }
   return px >= node.x - pad && px <= node.x + node.w + pad && py >= node.y - pad && py <= node.y + node.h + pad;
 }
+
+// Crisp Figma-style magnetic alignment guides rendered in world space while dragging nodes.
+export function renderAlignmentGuides(ctx, guides = [], { zoom = 1, isDark = false } = {}) {
+  if (!Array.isArray(guides) || guides.length === 0) return;
+  const safeZoom = Math.max(0.1, Number.isFinite(zoom) ? zoom : 1);
+  const inv = 1 / safeZoom;
+  const color = isDark ? '#f472b6' : '#db2777';
+  const tick = 3.5 * inv;
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.25 * inv;
+  ctx.setLineDash([5 * inv, 4 * inv]);
+  ctx.globalAlpha = 0.92;
+
+  for (const g of guides) {
+    if (!g || !Number.isFinite(g.pos) || !Number.isFinite(g.start) || !Number.isFinite(g.end)) continue;
+    ctx.beginPath();
+    if (g.axis === 'x') {
+      ctx.moveTo(g.pos, g.start);
+      ctx.lineTo(g.pos, g.end);
+    } else if (g.axis === 'y') {
+      ctx.moveTo(g.start, g.pos);
+      ctx.lineTo(g.end, g.pos);
+    } else continue;
+    ctx.stroke();
+
+    // Small diamond end-caps marking aligned extents
+    ctx.save();
+    ctx.setLineDash([]);
+    for (const endVal of [g.start, g.end]) {
+      const ex = g.axis === 'x' ? g.pos : endVal;
+      const ey = g.axis === 'x' ? endVal : g.pos;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey - tick);
+      ctx.lineTo(ex + tick, ey);
+      ctx.lineTo(ex, ey + tick);
+      ctx.lineTo(ex - tick, ey);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}

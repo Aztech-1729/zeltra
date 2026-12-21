@@ -2,6 +2,7 @@ import {fitText,textBox,contrastInk,estimateWidth} from './typography.js';
 import {presentationSVG,isPresentation} from './presentation.js';
 import {orthogonalSVGPath} from './router.js';
 import { componentCardSVG } from './component-render.js';
+import { validateDocument } from '../schema/index.js';
 // @zeltra/engine — Export helpers for .zeltra.json, SVG vector, and PNG (2x HD)
 import { adaptFillForDark, adaptStrokeForDark, getDocumentBounds, getEdgeGeometry, getFontFamily, isSafeImageSrc, renderEdge, renderEdgeLabel, renderNode, resolveEdgeLabelPosition, resolveInk } from './renderer.js';
 
@@ -41,6 +42,37 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
+const MAX_EMBEDDED_SCENE_BYTES = 16 * 1024 * 1024;
+const MAX_SVG_IMPORT_BYTES = 32 * 1024 * 1024;
+const unescXML = (s) =>
+  String(s ?? '').replace(/&(amp|lt|gt|quot|apos);/g, (_, e) =>
+    ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[e]
+  );
+
+export function extractSceneFromSVG(svgText) {
+  if (typeof svgText !== 'string' || !svgText.length || svgText.length > MAX_SVG_IMPORT_BYTES) {
+    throw new Error('Expected bounded SVG text');
+  }
+  const match = svgText.match(/<desc\b[^>]*\bid=(["'])zeltra-scene\1[^>]*>([\s\S]*?)<\/desc>/i);
+  if (!match) {
+    throw new Error('No embedded Zeltra scene found in SVG');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(unescXML(match[2].trim()));
+  } catch {
+    throw new Error('Malformed embedded Zeltra scene JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid embedded Zeltra scene payload');
+  }
+  const checked = validateDocument(parsed);
+  if (!checked.ok) {
+    throw new Error('Invalid embedded Zeltra scene: ' + checked.errors.slice(0, 3).join('; '));
+  }
+  return checked.document;
+}
+
 function arrowPath(x, y, angle, head = 12) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) return '';
   return [angle - 0.45, angle + 0.45]
@@ -54,7 +86,7 @@ export function exportAssetNotices(doc){
   for(const n of doc.nodes||[])if(n.component){const c=n.component,key=c.sourceId||c.id;seen.set(key,[c.name,key,c.source,c.license,c.revision].filter(Boolean).join(' | '));}
   return 'Zeltra component asset credits\nThird-party artwork and brand marks retain their upstream license and trademark terms.\n'+[...seen.values()].sort().join('\n')+'\n';
 }
-export function exportToSVG(doc, { isDark = true, withBackground = true, showDiff=true } = {}) {
+export function exportToSVG(doc, { isDark = true, withBackground = true, showDiff=true, embedScene=true } = {}) {
   const rawNodes=doc?.nodes||[],rawEdges=doc?.edges||[];
   if(!showDiff){const nodes=rawNodes.filter(n=>n.diff?.state!=='deleted').map(n=>({...n,diff:{state:'committed'}})),ids=new Set(nodes.map(n=>n.id));doc={...doc,nodes,edges:rawEdges.filter(e=>e.diff?.state!=='deleted'&&ids.has(e.from)&&ids.has(e.to)).map(e=>({...e,diff:{state:'committed'}}))};}
   const b = getDocumentBounds(doc, 64);
@@ -201,8 +233,39 @@ export function exportToSVG(doc, { isDark = true, withBackground = true, showDif
   const bg = withBackground
     ? `<rect width="${b.w}" height="${b.h}" fill="${isDark ? '#0c1220' : '#f3f7fc'}"/>`
     : '';
+  let sceneDesc = '';
+  if (embedScene) {
+    try {
+      const safeEmbedNodes = docNodes.map((n) => {
+        if (n.src !== undefined && !isSafeImageSrc(n.src)) {
+          const { src, ...rest } = n;
+          return rest;
+        }
+        return n;
+      });
+      const payload = {
+        schemaVersion: doc?.schemaVersion || '1.0',
+        ...(doc?.boardId !== undefined ? { boardId: doc.boardId } : {}),
+        ...(doc?.title !== undefined ? { title: doc.title } : {}),
+        ...(doc?.viewport !== undefined ? { viewport: doc.viewport } : {}),
+        nodes: safeEmbedNodes,
+        edges: docEdges,
+        history: showDiff ? (doc?.history || []) : [],
+        agents: showDiff ? (doc?.agents || []) : [],
+        spatialPrompts: showDiff ? (doc?.spatialPrompts || []) : [],
+        ...(doc?.createdAt !== undefined ? { createdAt: doc.createdAt } : {}),
+        ...(doc?.updatedAt !== undefined ? { updatedAt: doc.updatedAt } : {}),
+      };
+      const rawJson = JSON.stringify(payload);
+      if (rawJson.length <= MAX_EMBEDDED_SCENE_BYTES) {
+        sceneDesc = `<desc id="zeltra-scene">${esc(rawJson)}</desc>`;
+      }
+    } catch {
+      sceneDesc = '';
+    }
+  }
   return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}"><metadata>${esc(exportAssetNotices(doc))}</metadata>${bg}<g transform="translate(${-b.x} ${-b.y})">` +
+    `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${b.w} ${b.h}" width="${b.w}" height="${b.h}"><metadata>${esc(exportAssetNotices(doc))}</metadata>${sceneDesc}${bg}<g transform="translate(${-b.x} ${-b.y})">` +
     docNodes.filter((n) => n.kind === 'frame').map(nodeSVG).join('') +
     edgeSVG.join('') +
     docNodes.filter((n) => n.kind !== 'frame').map(nodeSVG).join('') +

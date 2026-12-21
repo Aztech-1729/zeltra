@@ -1,6 +1,7 @@
 // Shared card geometry for synchronous Canvas/PNG rendering and vector SVG.
 // Icon geometry is static and sanitized; there are no image-load races.
 import {vectorTree,validateComponent,componentSVG} from '../schema/vector.js';
+import {estimateWidth,wrapLines} from './typography.js';
 const n=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
 const nums=s=>String(s||'').trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -69,9 +70,36 @@ export function componentGeometry(node){
   const role=String(node.label||'').trim();const subtitle=role&&role.toLowerCase()!==title.toLowerCase()?role.split('\n').join(' · '):'';
   const maxFont=Math.max(4,Math.min(node.style?.fontSize||16,h*.22));
   const titleSize=Math.max(4,Math.min(maxFont,tw/(Math.max(1,title.length)*.53)));
-  const subSize=Math.max(4,Math.min(maxFont*.76,tw/(Math.max(1,subtitle.length)*.51)));
-  const textCenter=centered?Math.min(y+h-pad,icon.y+size+titleSize*.9):innerY+innerH/2;
-  return {x,y,w,h,cx,cy,cap,icon,tx,tw,centered,title,subtitle:centered&&h<100?'':subtitle,titleSize,subSize,textCenter};
+  const rawSub=centered&&h<100?'':subtitle;
+  // Keep sublabels readable by wrapping up to 2 lines and truncating cleanly with ellipsis
+  // instead of shrinking long strings down to microscopic ~4px single-line text.
+  const subFloor=Math.min(maxFont*.76,Math.max(6,Math.min(9.5,innerH*.14,tw*.09)));
+  let subSize=Math.max(subFloor,Math.min(maxFont*.76,12.5));
+  let subtitleLines=[];
+  if(rawSub){
+    const availSubH=centered?Math.max(subFloor,y+h-pad-(icon.y+size+titleSize*1.2)):Math.max(subFloor,innerH-pad-titleSize*1.25);
+    const maxSubLines=availSubH>=subFloor*2.35?2:1;
+    const measure=t=>estimateWidth(t,subSize,500);
+    let wrapped=wrapLines(rawSub,tw,measure);
+    if(wrapped.length>maxSubLines&&subSize>subFloor){
+      subSize=subFloor;
+      wrapped=wrapLines(rawSub,tw,t=>estimateWidth(t,subSize,500));
+    }
+    if(wrapped.length>maxSubLines){
+      subtitleLines=wrapped.slice(0,maxSubLines);
+      const lastIdx=maxSubLines-1;
+      let chars=Array.from(subtitleLines[lastIdx]);
+      const m=t=>estimateWidth(t,subSize,500);
+      while(chars.length&&m(chars.join('')+'…')>tw)chars.pop();
+      subtitleLines[lastIdx]=m('…')<=tw?chars.join('').trimEnd()+'…':'';
+      subtitleLines=subtitleLines.filter(Boolean);
+    }else{
+      subtitleLines=wrapped.filter(Boolean);
+    }
+  }
+  const subLH=subSize*1.22;
+  const textCenter=centered?Math.min(y+h-pad-(subtitleLines.length?subtitleLines.length*subLH*.5:0),icon.y+size+titleSize*.9):innerY+innerH/2;
+  return {x,y,w,h,cx,cy,cap,icon,tx,tw,centered,title,subtitle:rawSub,subtitleLines,titleSize,subSize,subLH,textCenter};
 }
 function shapePath(g,kind){
   const {x,y,w,h,cx,cy,cap}=g;
@@ -98,9 +126,14 @@ export function renderComponentCard(ctx,node,{isDark=false}={}){
     const i=g.icon;ctx.fillStyle='rgba(255,255,255,0.70)';ctx.beginPath();ctx.roundRect(i.x-3,i.y-3,i.w+6,i.h+6,Math.min(9,i.w*.2));ctx.fill();
     drawComponentIcon(ctx,node.component,i);
     ctx.fillStyle=ink;ctx.textAlign=g.centered?'center':'left';ctx.textBaseline='middle';
-    const top=g.subtitle?g.textCenter-g.subSize*.75:g.textCenter;
-    ctx.font='700 '+g.titleSize+'px system-ui, sans-serif';ctx.fillText(g.title,g.tx,top,g.tw);
-    if(g.subtitle){ctx.globalAlpha*=.78;ctx.font='500 '+g.subSize+'px system-ui, sans-serif';ctx.fillText(g.subtitle,g.tx,g.textCenter+g.titleSize*.72,g.tw);}
+    const blockH=g.subtitleLines.length?g.titleSize+4+g.subtitleLines.length*g.subLH:g.titleSize;
+    const titleY=g.subtitleLines.length?g.textCenter-blockH/2+g.titleSize/2:g.textCenter;
+    ctx.font='700 '+g.titleSize+'px system-ui, sans-serif';ctx.fillText(g.title,g.tx,titleY,g.tw);
+    if(g.subtitleLines.length){
+      ctx.globalAlpha*=.78;ctx.font='500 '+g.subSize+'px system-ui, sans-serif';
+      const subTop=titleY+g.titleSize/2+4+g.subLH/2;
+      g.subtitleLines.forEach((line,idx)=>ctx.fillText(line,g.tx,subTop+idx*g.subLH,g.tw));
+    }
     return true;
   }finally{ctx.restore();}
 }
@@ -111,8 +144,12 @@ export function componentCardSVG(node,{isDark=false}={}){
   let shape='<path d="'+d+'" fill="'+esc(fill)+'" stroke="'+esc(stroke)+'" stroke-width="'+sw+'"'+dash+'/>';
   if(g.cap)shape+='<ellipse cx="'+g.cx+'" cy="'+(g.y+g.cap)+'" rx="'+g.w/2+'" ry="'+g.cap+'" fill="'+esc(fill)+'" stroke="'+esc(stroke)+'" stroke-width="'+sw+'"/>';
   const i=g.icon,icon='<rect x="'+(i.x-3)+'" y="'+(i.y-3)+'" width="'+(i.w+6)+'" height="'+(i.h+6)+'" rx="8" fill="#fff" fill-opacity=".7"/>'+componentSVG(node.component,i);
-  const anchor=g.centered?'middle':'start',top=g.subtitle?g.textCenter-g.subSize*.75:g.textCenter;
+  const anchor=g.centered?'middle':'start';
+  const blockH=g.subtitleLines.length?g.titleSize+4+g.subtitleLines.length*g.subLH:g.titleSize;
+  const titleY=g.subtitleLines.length?g.textCenter-blockH/2+g.titleSize/2:g.textCenter;
   const text=(s,sy,size,weight,opacity)=>'<text x="'+g.tx+'" y="'+sy+'" font-size="'+size+'" font-family="system-ui, sans-serif" font-weight="'+weight+'" fill="'+ink+'" fill-opacity="'+opacity+'" dominant-baseline="central" text-anchor="'+anchor+'">'+esc(s)+'</text>';
+  const subTop=titleY+g.titleSize/2+4+g.subLH/2;
+  const subSVG=g.subtitleLines.map((line,idx)=>text(line,subTop+idx*g.subLH,g.subSize,500,.78)).join('');
   const strike=node.diff?.state==='deleted'?'<path d="M '+(g.x+6)+' '+(g.y+g.h-6)+' L '+(g.x+g.w-6)+' '+(g.y+6)+'" stroke="#ef4444" stroke-width="3.5"/>':'';
-  return '<g opacity="'+((st.opacity??100)/100*(node.diff?.state==='deleted'?.68:1))+'">'+shape+icon+text(g.title,top,g.titleSize,700,1)+(g.subtitle?text(g.subtitle,g.textCenter+g.titleSize*.72,g.subSize,500,.78):'')+strike+'</g>';
+  return '<g opacity="'+((st.opacity??100)/100*(node.diff?.state==='deleted'?.68:1))+'">'+shape+icon+text(g.title,titleY,g.titleSize,700,1)+subSVG+strike+'</g>';
 }

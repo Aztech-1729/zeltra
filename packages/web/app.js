@@ -33,6 +33,7 @@ import {
   proposeAddNode,
   recordBoardChanges,
   renderAgentCursor,
+  renderAlignmentGuides,
   renderEdge,
   renderEdgeLabel,
   renderNode,
@@ -113,6 +114,14 @@ const contextAnchor = document.getElementById('context-anchor');
 const undoBtn = document.getElementById('btn-undo');
 const redoBtn = document.getElementById('btn-redo');
 const snapBtn = document.getElementById('btn-snap');
+const minimapBtn = document.getElementById('btn-minimap');
+const minimapWrap = document.getElementById('minimap-wrap');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas?.getContext('2d') || null;
+const presentBar = document.getElementById('present-bar');
+const presentMeta = document.getElementById('present-meta');
+const presentBtn = document.getElementById('btn-present');
+const MINIMAP_KEY = 'zeltra-minimap';
 const imageInput = document.getElementById('image-input');
 const cmdDialog = document.getElementById('command-dialog');
 const cmdInput = document.getElementById('cmd-input');
@@ -155,6 +164,11 @@ const state = {
   pendingLoop: null,
   edgeFromId: null,
   editingTarget: null, // { kind: 'node' | 'edge', id }
+  alignmentGuides: [],
+  minimapEnabled: (() => { try { return localStorage.getItem(MINIMAP_KEY) !== '0'; } catch { return true; } })(),
+  presenting: false,
+  slides: [],
+  slideIndex: 0,
   needsRender: false,
   ws: null,
 };
@@ -764,6 +778,11 @@ function draw() {
     ctx.restore();
   }
 
+  // Smart Magnetic Alignment Guides while dragging
+  if (state.alignmentGuides?.length) {
+    renderAlignmentGuides(ctx, state.alignmentGuides, { zoom: state.camera.zoom, isDark: dark });
+  }
+
   // Historical replay/choreography are separate from connected presence.
   const nowWall = Date.now();
   const isReplaying = state.playing || state.replayStep !== null;
@@ -786,7 +805,323 @@ function draw() {
   }
 
   ctx.restore();
+  drawMinimap(viewState, dark);
 }
+
+// ============================================================================
+// Interactive Live Minimap (v0.5.0) — scaled overview + live cursors + drag pan
+// ============================================================================
+let minimapTransform = null;
+function setMinimapEnabled(enabled) {
+  state.minimapEnabled = Boolean(enabled);
+  minimapWrap?.classList.toggle('hidden', !state.minimapEnabled);
+  minimapBtn?.setAttribute('aria-pressed', String(state.minimapEnabled));
+  try { localStorage.setItem(MINIMAP_KEY, state.minimapEnabled ? '1' : '0'); } catch {}
+  if (state.minimapEnabled) requestRender();
+}
+
+function drawMinimap(viewState, dark) {
+  if (!minimapCtx || !minimapCanvas || !minimapWrap || !state.minimapEnabled || state.presenting) return;
+  const style = getComputedStyle(minimapWrap);
+  if (style.display === 'none') return;
+
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  minimapCtx.clearRect(0, 0, w, h);
+
+  // Subtle surface tint
+  minimapCtx.fillStyle = dark ? 'rgba(13, 15, 22, 0.92)' : 'rgba(248, 250, 252, 0.92)';
+  minimapCtx.fillRect(0, 0, w, h);
+
+  const nodes = viewState?.nodes || state.doc.nodes || [];
+  const viewLeft = state.camera.x - innerWidth / (2 * state.camera.zoom);
+  const viewTop = state.camera.y - innerHeight / (2 * state.camera.zoom);
+  const viewRight = state.camera.x + innerWidth / (2 * state.camera.zoom);
+  const viewBottom = state.camera.y + innerHeight / (2 * state.camera.zoom);
+
+  let minX = viewLeft, minY = viewTop, maxX = viewRight, maxY = viewBottom;
+  for (const n of nodes) {
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.w);
+    maxY = Math.max(maxY, n.y + n.h);
+  }
+  const pad = 60;
+  minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+  const bw = Math.max(200, maxX - minX);
+  const bh = Math.max(120, maxY - minY);
+  const scale = Math.min((w - 8) / bw, (h - 8) / bh);
+  const ox = (w - bw * scale) / 2 - minX * scale;
+  const oy = (h - bh * scale) / 2 - minY * scale;
+  minimapTransform = { scale, ox, oy };
+
+  // Frames behind
+  for (const n of nodes) {
+    if (n.kind !== 'frame') continue;
+    minimapCtx.fillStyle = dark ? 'rgba(99, 102, 241, 0.14)' : 'rgba(99, 102, 241, 0.12)';
+    minimapCtx.strokeStyle = dark ? 'rgba(129, 140, 248, 0.45)' : 'rgba(79, 70, 229, 0.45)';
+    minimapCtx.lineWidth = 1;
+    minimapCtx.fillRect(n.x * scale + ox, n.y * scale + oy, Math.max(2, n.w * scale), Math.max(2, n.h * scale));
+    minimapCtx.strokeRect(n.x * scale + ox, n.y * scale + oy, Math.max(2, n.w * scale), Math.max(2, n.h * scale));
+  }
+
+  // Node blocks
+  for (const n of nodes) {
+    if (n.kind === 'frame') continue;
+    const nx = n.x * scale + ox;
+    const ny = n.y * scale + oy;
+    const nw = Math.max(2.5, n.w * scale);
+    const nh = Math.max(2, n.h * scale);
+    if (n.diff?.state === 'added') minimapCtx.fillStyle = '#10b981';
+    else if (n.diff?.state === 'modified') minimapCtx.fillStyle = '#f59e0b';
+    else if (n.diff?.state === 'deleted') minimapCtx.fillStyle = '#ef4444';
+    else if (n.kind === 'cylinder') minimapCtx.fillStyle = dark ? '#2dd4bf' : '#0f766e';
+    else if (n.kind === 'sticky') minimapCtx.fillStyle = '#eab308';
+    else minimapCtx.fillStyle = dark ? '#64748b' : '#475569';
+    minimapCtx.globalAlpha = n.diff?.state === 'deleted' ? 0.55 : 0.85;
+    minimapCtx.fillRect(nx, ny, nw, nh);
+  }
+  minimapCtx.globalAlpha = 1;
+
+  // Live AI agent cursor dots (glowing!)
+  const liveList = (state.playing || state.replayStep !== null)
+    ? [...(state.playing ? replayAgents.values() : historicalCursorsAt(state.replayStep).values())]
+        .filter((a) => a?.cursor?.active)
+        .map((a) => ({ x: a.cursor.x, y: a.cursor.y, color: a.color || '#8b5cf6' }))
+    : Array.from(cursorAnim, ([id, c]) => ({ x: c.renderX, y: c.renderY, color: c.color || agentColorFor(id) }));
+
+  for (const cur of liveList) {
+    const cx = cur.x * scale + ox;
+    const cy = cur.y * scale + oy;
+    if (cx < -4 || cx > w + 4 || cy < -4 || cy > h + 4) continue;
+    minimapCtx.save();
+    minimapCtx.fillStyle = cur.color;
+    minimapCtx.globalAlpha = 0.35;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCtx.globalAlpha = 1;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCtx.strokeStyle = '#ffffff';
+    minimapCtx.lineWidth = 0.8;
+    minimapCtx.stroke();
+    minimapCtx.restore();
+  }
+
+  // Current camera viewport rect
+  const vx = viewLeft * scale + ox;
+  const vy = viewTop * scale + oy;
+  const vw = Math.max(6, (viewRight - viewLeft) * scale);
+  const vh = Math.max(6, (viewBottom - viewTop) * scale);
+  minimapCtx.fillStyle = dark ? 'rgba(129, 140, 248, 0.14)' : 'rgba(79, 70, 229, 0.1)';
+  minimapCtx.strokeStyle = dark ? '#a5b4fc' : '#4f46e5';
+  minimapCtx.lineWidth = 1.4;
+  minimapCtx.fillRect(vx, vy, vw, vh);
+  minimapCtx.strokeRect(vx, vy, vw, vh);
+}
+
+function panFromMinimapEvent(e) {
+  if (!minimapCanvas || !minimapTransform) return;
+  const r = minimapCanvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const mx = ((e.clientX - r.left) / r.width) * minimapCanvas.width;
+  const my = ((e.clientY - r.top) / r.height) * minimapCanvas.height;
+  const wx = (mx - minimapTransform.ox) / minimapTransform.scale;
+  const wy = (my - minimapTransform.oy) / minimapTransform.scale;
+  if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+  if (state.playing && state.followCamera) setFollowCamera(false);
+  cancelAnimationFrame(cameraGlideRAF);
+  state.camera.x = wx;
+  state.camera.y = wy;
+  hideReviewCard();
+  requestRender();
+}
+
+let minimapDragging = false;
+minimapCanvas?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  minimapDragging = true;
+  try { minimapCanvas.setPointerCapture(e.pointerId); } catch {}
+  panFromMinimapEvent(e);
+});
+minimapCanvas?.addEventListener('pointermove', (e) => {
+  if (!minimapDragging) return;
+  panFromMinimapEvent(e);
+});
+const endMinimapDrag = (e) => {
+  if (!minimapDragging) return;
+  minimapDragging = false;
+  try { if (minimapCanvas?.hasPointerCapture?.(e.pointerId)) minimapCanvas.releasePointerCapture(e.pointerId); } catch {}
+};
+minimapCanvas?.addEventListener('pointerup', endMinimapDrag);
+minimapCanvas?.addEventListener('pointercancel', endMinimapDrag);
+minimapBtn?.addEventListener('click', () => setMinimapEnabled(!state.minimapEnabled));
+setMinimapEnabled(state.minimapEnabled);
+
+// ============================================================================
+// Smart Magnetic Alignment Guides (v0.5.0)
+// ============================================================================
+function computeAlignmentGuides(draggedBounds, siblings, tol) {
+  let bestDx = null, bestDy = null;
+  let bestXMatch = null, bestYMatch = null;
+  const dXs = [
+    { key: 'left', val: draggedBounds.x },
+    { key: 'centerX', val: draggedBounds.x + draggedBounds.w / 2 },
+    { key: 'right', val: draggedBounds.x + draggedBounds.w },
+  ];
+  const dYs = [
+    { key: 'top', val: draggedBounds.y },
+    { key: 'centerY', val: draggedBounds.y + draggedBounds.h / 2 },
+    { key: 'bottom', val: draggedBounds.y + draggedBounds.h },
+  ];
+
+  for (const s of siblings) {
+    if (!Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.w) || !Number.isFinite(s.h)) continue;
+    const sXs = [s.x, s.x + s.w / 2, s.x + s.w];
+    const sYs = [s.y, s.y + s.h / 2, s.y + s.h];
+    for (const d of dXs) {
+      for (const sx of sXs) {
+        const diff = sx - d.val;
+        if (Math.abs(diff) <= tol && (bestDx === null || Math.abs(diff) < Math.abs(bestDx))) {
+          bestDx = diff;
+          bestXMatch = { pos: sx, s };
+        }
+      }
+    }
+    for (const d of dYs) {
+      for (const sy of sYs) {
+        const diff = sy - d.val;
+        if (Math.abs(diff) <= tol && (bestDy === null || Math.abs(diff) < Math.abs(bestDy))) {
+          bestDy = diff;
+          bestYMatch = { pos: sy, s };
+        }
+      }
+    }
+  }
+
+  const snapDx = bestDx ?? 0;
+  const snapDy = bestDy ?? 0;
+  const snappedTop = draggedBounds.y + snapDy;
+  const snappedBottom = snappedTop + draggedBounds.h;
+  const snappedLeft = draggedBounds.x + snapDx;
+  const snappedRight = snappedLeft + draggedBounds.w;
+  const guides = [];
+
+  if (bestXMatch) {
+    const start = Math.min(snappedTop, bestXMatch.s.y) - 12;
+    const end = Math.max(snappedBottom, bestXMatch.s.y + bestXMatch.s.h) + 12;
+    guides.push({ axis: 'x', pos: bestXMatch.pos, start, end });
+  }
+  if (bestYMatch) {
+    const start = Math.min(snappedLeft, bestYMatch.s.x) - 12;
+    const end = Math.max(snappedRight, bestYMatch.s.x + bestYMatch.s.w) + 12;
+    guides.push({ axis: 'y', pos: bestYMatch.pos, start, end });
+  }
+  return { snapDx, snapDy, guides };
+}
+
+// ============================================================================
+// Keynote Presentation Mode (v0.5.0)
+// ============================================================================
+function collectPresentationSlides() {
+  const nodes = state.doc.nodes || [];
+  const frames = nodes.filter((n) => n.kind === 'frame' && n.diff?.state !== 'deleted');
+  if (frames.length) {
+    frames.sort((a, b) => (Math.abs(a.y - b.y) > 140 ? a.y - b.y : a.x - b.x));
+    return frames.map((f, i) => ({
+      title: f.label || `Frame ${i + 1}`,
+      nodes: [f],
+    }));
+  }
+  // Auto-group logical board zones when no explicit frames exist (plans, typed diagrams, or full board)
+  const zoneMap = new Map();
+  for (const n of nodes) {
+    if (n.diff?.state === 'deleted') continue;
+    let key = null;
+    if (n.workflow?.planId) key = 'Plan: ' + n.workflow.planId.replace(/^plan:/, '');
+    else if (typeof n.id === 'string' && n.id.startsWith('typed:')) {
+      const parts = n.id.split(':');
+      key = 'Diagram: ' + (parts[1] || 'typed');
+    }
+    if (key) {
+      if (!zoneMap.has(key)) zoneMap.set(key, []);
+      zoneMap.get(key).push(n);
+    }
+  }
+  const slides = [];
+  if (nodes.length) {
+    slides.push({ title: state.doc.title || 'Overview', nodes: nodes.filter((n) => n.diff?.state !== 'deleted') });
+  }
+  for (const [title, list] of zoneMap) {
+    if (list.length) slides.push({ title, nodes: list });
+  }
+  return slides;
+}
+
+function getSlideCamera(targetNodes) {
+  const b = getDocumentBounds({ nodes: targetNodes }, 56);
+  const availW = Math.max(240, innerWidth - 88);
+  const availH = Math.max(200, innerHeight - 120);
+  const zoom = Math.max(0.15, Math.min(1.5, Math.min(availW / b.w, availH / b.h)));
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 + 12 / zoom, zoom };
+}
+
+function updatePresentUI() {
+  if (!presentMeta) return;
+  const total = Math.max(1, state.slides.length);
+  const curr = Math.min(total, state.slideIndex + 1);
+  const title = state.slides[state.slideIndex]?.title;
+  presentMeta.textContent = title ? `Slide ${curr} / ${total} · ${title.slice(0, 28)}` : `Slide ${curr} / ${total}`;
+}
+
+function goToSlide(idx, instant = false) {
+  if (!state.slides.length) return;
+  const next = ((idx % state.slides.length) + state.slides.length) % state.slides.length;
+  state.slideIndex = next;
+  const cam = getSlideCamera(state.slides[next].nodes);
+  if (instant) {
+    state.camera = cam;
+    document.getElementById('zoom-val').textContent = `${Math.round(cam.zoom * 100)}%`;
+    requestRender();
+  } else {
+    glideCameraTo(cam, 520);
+  }
+  updatePresentUI();
+}
+
+function enterPresentation() {
+  const slides = collectPresentationSlides();
+  if (!slides.length) return toast('Nothing to present — add shapes or frames first');
+  stopReplay();
+  hideReviewCard();
+  closeContextMenu();
+  state.slides = slides;
+  state.slideIndex = 0;
+  state.presenting = true;
+  state.selectedIds.clear();
+  state.selectedEdgeId = null;
+  document.body.classList.add('presenting');
+  presentBar?.classList.remove('hidden');
+  goToSlide(0, false);
+  toast(`Presentation Mode (${slides.length} slide${slides.length === 1 ? '' : 's'}) · Esc to exit`);
+}
+
+function exitPresentation() {
+  if (!state.presenting) return;
+  state.presenting = false;
+  document.body.classList.remove('presenting');
+  presentBar?.classList.add('hidden');
+  fitBoard();
+}
+
+presentBtn?.addEventListener('click', enterPresentation);
+document.getElementById('present-prev')?.addEventListener('click', () => goToSlide(state.slideIndex - 1));
+document.getElementById('present-next')?.addEventListener('click', () => goToSlide(state.slideIndex + 1));
+document.getElementById('present-exit')?.addEventListener('click', exitPresentation);
 
 // Inspector Sync & Actions
 function setInspectorOpen(open) {
@@ -1101,6 +1436,40 @@ function alignSelected(axis) {
   toast(`Aligned ${axis}`);
 }
 
+function distributeSelected(axis = 'h') {
+  if (!canEdit()) return;
+  const sel = getSelectedNodes().filter((n) => !n.locked);
+  if (sel.length < 3) return toast('Select 3+ unlocked elements to distribute');
+  pushUndo();
+  if (axis === 'h') {
+    const sorted = [...sel].sort((a, b) => a.x - b.x);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const totalW = sorted.reduce((acc, n) => acc + n.w, 0);
+    const span = (last.x + last.w) - first.x;
+    const gap = (span - totalW) / (sorted.length - 1);
+    let cursor = first.x;
+    for (const n of sorted) {
+      n.x = cursor;
+      cursor += n.w + gap;
+    }
+  } else {
+    const sorted = [...sel].sort((a, b) => a.y - b.y);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const totalH = sorted.reduce((acc, n) => acc + n.h, 0);
+    const span = (last.y + last.h) - first.y;
+    const gap = (span - totalH) / (sorted.length - 1);
+    let cursor = first.y;
+    for (const n of sorted) {
+      n.y = cursor;
+      cursor += n.h + gap;
+    }
+  }
+  save(); requestRender();
+  toast(axis === 'h' ? 'Distributed horizontally' : 'Distributed vertically');
+}
+
 async function copyPNGToClipboard() {
   try {
     const dataURL = exportToPNG(state.doc, { isDark: isDark(), withBackground: true });
@@ -1287,6 +1656,8 @@ contextMenu?.querySelectorAll('[data-ctx]').forEach((btn) => {
     else if (act === 'send-back') reorderLayer('back');
     else if (act === 'group') groupSelected();
     else if (act === 'ungroup') ungroupSelected();
+    else if (act === 'distribute-h') distributeSelected('h');
+    else if (act === 'distribute-v') distributeSelected('v');
     else if (act === 'lock') toggleLockSelected();
     else if (act === 'insert-image') imageInput?.click();
     else if (act === 'select-all') selectAll();
@@ -1948,9 +2319,28 @@ canvas.addEventListener('pointermove', (e) => {
       if (!inter.undoSaved) { pushUndo(); inter.undoSaved = true; }
       inter.moved = true;
     }
+    const draggedNodes = [];
     for (const orig of inter.origins) {
       const n = state.doc.nodes.find((x) => x.id === orig.id);
-      if (n) { n.x = snap(orig.x + dx); n.y = snap(orig.y + dy); }
+      if (n) { n.x = snap(orig.x + dx); n.y = snap(orig.y + dy); draggedNodes.push(n); }
+    }
+    // Smart magnetic alignment guides (hold Alt to temporarily bypass)
+    if (!e.altKey && draggedNodes.length) {
+      const dragIds = new Set(draggedNodes.map((n) => n.id));
+      const dBounds = getSelectionBounds(draggedNodes);
+      const siblings = state.doc.nodes.filter((n) => !dragIds.has(n.id) && n.kind !== 'frame' && n.kind !== 'freehand' && n.diff?.state !== 'deleted');
+      if (dBounds && siblings.length) {
+        const tol = 6 / Math.max(0.15, state.camera.zoom);
+        const { snapDx, snapDy, guides } = computeAlignmentGuides(dBounds, siblings, tol);
+        if (snapDx !== 0 || snapDy !== 0) {
+          for (const n of draggedNodes) { n.x += snapDx; n.y += snapDy; }
+        }
+        state.alignmentGuides = guides;
+      } else {
+        state.alignmentGuides = [];
+      }
+    } else {
+      state.alignmentGuides = [];
     }
     if (state.selectedIds.size === 1) {
       const n = getSelectedNodes()[0];
@@ -2032,6 +2422,7 @@ canvas.addEventListener('pointerup', (e) => {
   try { if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
   const inter = state.interaction;
   state.interaction = null;
+  state.alignmentGuides = [];
   viewport.classList.remove('panning');
   if (!inter) return;
 
@@ -2081,6 +2472,7 @@ canvas.addEventListener('pointercancel', (e) => {
   try { if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
   const inter = state.interaction;
   state.interaction = null;
+  state.alignmentGuides = [];
   viewport.classList.remove('panning');
   if (inter?.mode === 'create' || inter?.mode === 'drag' || inter?.mode === 'resize') save();
   requestRender(); flushSync();
@@ -2344,6 +2736,10 @@ const COMMANDS = [
   { label: 'Align Left', run: () => alignSelected('left') },
   { label: 'Align Center', run: () => alignSelected('center') },
   { label: 'Align Right', run: () => alignSelected('right') },
+  { label: 'Distribute Horizontally (3+ nodes)', run: () => distributeSelected('h') },
+  { label: 'Distribute Vertically (3+ nodes)', run: () => distributeSelected('v') },
+  { label: 'Keynote Presentation Mode (Shift+P)', run: enterPresentation },
+  { label: 'Toggle Live Minimap', run: () => setMinimapEnabled(!state.minimapEnabled) },
   { label: 'Undo (Ctrl+Z)', run: performUndo },
   { label: 'Redo (Ctrl+Y)', run: performRedo },
   { label: 'Zoom to Fit (Shift+1)', run: () => fitBoard() },
@@ -2401,10 +2797,21 @@ cmdInput?.addEventListener('keydown', (e) => {
 addEventListener('keydown', (e) => {
   if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();studio?.open('components');document.getElementById('component-query')?.focus();return;}
   if (document.activeElement?.matches('input, textarea') || state.editingTarget) return;
+  if (state.presenting) {
+    const pk = e.key.toLowerCase();
+    if (pk === 'escape') { e.preventDefault(); exitPresentation(); return; }
+    if (pk === 'arrowright' || pk === ' ' || pk === 'pagedown' || pk === 'enter') { e.preventDefault(); goToSlide(state.slideIndex + 1); return; }
+    if (pk === 'arrowleft' || pk === 'pageup') { e.preventDefault(); goToSlide(state.slideIndex - 1); return; }
+    if (pk === 'home') { e.preventDefault(); goToSlide(0); return; }
+    if (pk === 'end') { e.preventDefault(); goToSlide(state.slides.length - 1); return; }
+    return;
+  }
   if (e.code === 'Space' && !state.spacePressed) { state.spacePressed = true; viewport.dataset.tool = 'hand'; return; }
 
   const k = e.key.toLowerCase();
   const mod = e.ctrlKey || e.metaKey;
+
+  if (e.shiftKey && !mod && k === 'p') { e.preventDefault(); enterPresentation(); return; }
 
   if (mod && (k === 'k' || e.key === '/')) { e.preventDefault(); openCommandPalette(); return; }
   if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) performRedo(); else performUndo(); return; }
@@ -2424,7 +2831,7 @@ addEventListener('keydown', (e) => {
   if (e.shiftKey && (e.key === '!' || e.code === 'Digit1')) { e.preventDefault(); fitBoard(); return; }
   if (e.shiftKey && (e.key === '@' || e.code === 'Digit2')) { e.preventDefault(); fitBoard(getSelectedNodes()); return; }
   if (e.key === '?') { helpDialog?.showModal(); return; }
-  if (k === 'escape') { state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard(); setTool('select'); syncInspector(); requestRender(); return; }
+  if (k === 'escape') { state.selectedIds.clear(); state.selectedEdgeId = null; state.alignmentGuides = []; hideReviewCard(); setTool('select'); syncInspector(); requestRender(); return; }
   if (k === 'delete' || k === 'backspace') { deleteSelected(); return; }
 
   const map = { v: 'select', h: 'hand', r: 'rectangle', d: 'diamond', o: 'ellipse', b: 'cylinder', n: 'sticky', f: 'frame', a: 'edge', l: 'line', p: 'pen', t: 'text', i: 'image', c: 'circle-edit', e: 'eraser' };
@@ -2472,6 +2879,7 @@ function applyShared(msg) {
   const check = validateDocument(msg.doc);
   if (!check.ok) throw Error('Invalid shared board');
   stopReplay();
+  state.alignmentGuides = [];
   state.doc = check.document; state.replayStep = null; state.selectedIds.clear(); state.selectedEdgeId = null; hideReviewCard();
   if (state.edgeFromId && !state.doc.nodes.some((n) => n.id === state.edgeFromId)) state.edgeFromId = null;
   sync.storeId = msg.storeId; sync.revision = msg.revision; sync.baseDoc = structuredClone(msg.doc); sync.dirty = false; sync.dirtySource = null; sync.pending = null; sync.conflict = null;
@@ -2752,7 +3160,7 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 
 // Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.4.1',
+  version: '0.5.0',
   getBoard: () => structuredClone(state.doc),
   getLiveCursors: () => { presence.prune(); return Array.from(cursorAnim,([agentId,c])=>({agentId,x:c.targetX,y:c.targetY,role:c.role||agentRoleFor(agentId),color:c.color||agentColorFor(agentId),label:c.label||'',trailLength:c.trail.length})); },
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.selectedIds.clear(); state.selectedEdgeId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {compileDiagram,materializeNode} from './diagram.js';
 import {professionalNode,professionalLayout,auditPresentation} from './professional.js';
 import {assistantIntro} from './professional-fixture.js';
-import {presentationGeometry,presentationPalette,isPresentation,fitText,estimateWidth,exportToSVG,proposeAddNode,proposeEditNode,resolveItemDiff} from '../engine/index.js';
+import {presentationGeometry,presentationPalette,isPresentation,fitText,estimateWidth,exportToSVG,componentGeometry,componentCardSVG,proposeAddNode,proposeEditNode,resolveItemDiff} from '../engine/index.js';
 import {createDocument,validateDocument} from '../schema/index.js';
 
 test('reference composition preserves all copy, has native cards and no text overflow or overlap',()=>{
@@ -85,4 +85,17 @@ test('SVG export clips presentation stripe inside rounded card corners and rende
   assert.doesNotThrow(()=>exportToSVG({},{showDiff:false}));
   const darkDiamond=professionalNode({id:'dm_dark',kind:'diamond',label:'OK?'},{theme:'dark'});
   assert.equal(darkDiamond.style.fill,'#182437');
+});
+
+test('branded cylinder sublabels wrap onto up to 2 readable lines instead of shrinking to ~4px',()=>{
+  const pg=materializeNode({id:'hs_pg',kind:'cylinder',component:'PostgreSQL',label:'PostgreSQL Primary Ledger & Replication Cluster Store\nMulti-AZ Synchronous Failover',w:240,h:110},{resolve:q=>({entry:materializeNode({id:'probe',component:'PostgreSQL'}).component}),exact:()=>null,get:()=>null},{design:'sketch'});
+  const g=componentGeometry({...pg,x:0,y:0});
+  assert.ok(g.subSize>=9.5,'Expected readable subSize >= 9.5, got '+g.subSize);
+  assert.ok(g.subtitleLines.length>=1&&g.subtitleLines.length<=2,'Expected 1-2 wrapped lines, got '+g.subtitleLines.length);
+  assert.ok(g.subtitleLines.every(l=>estimateWidth(l,g.subSize,500)<=g.tw+0.5),'Wrapped sublabel lines must fit within tw');
+  assert.ok(g.subtitleLines.at(-1).endsWith('…'),'Overflowing sublabel should truncate cleanly with ellipsis');
+  const svg=componentCardSVG({...pg,x:0,y:0},{isDark:true});
+  assert.ok(svg.includes('…'),'SVG output should include wrapped truncated sublabel');
+  const match=svg.match(/font-size="([\d.]+)"[^>]*fill-opacity="0\.78"/);
+  assert.ok(match&&Number(match[1])>=9.5,'SVG sublabel font-size should be >= 9.5');
 });

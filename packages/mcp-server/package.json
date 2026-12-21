@@ -1,6 +1,6 @@
 {
   "name": "zeltra-mcp",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "bin": {
     "zeltra-mcp": "bin/zeltra-mcp.js"

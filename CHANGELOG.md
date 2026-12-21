@@ -2,6 +2,22 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.5.0] — 2026-12-21
+
+### Added — Interactive Minimap, Smart Alignment Guides, Keynote Mode, Lossless SVG Scenes, Mermaid Sequence & Native MCP Resources/Prompts
+- **Interactive Live Minimap (`#minimap-wrap`, `#btn-minimap`)**: Scaled glass overview showing frames, hue-tinted nodes, viewport rect, and **live glowing AI agent cursors** with click/drag panning. Shifts cleanly left of open right-side drawers and auto-hides on narrow windows (`<= 1120px`).
+- **Smart Magnetic Alignment Guides (`computeAlignmentGuides`, `renderAlignmentGuides`)**: Snaps dragged nodes/selections to sibling `left`/`centerX`/`right`/`top`/`centerY`/`bottom` edges within `6 / zoom` world px (bypass with `Alt`), drawing crisp dashed guide lines with diamond end-caps.
+- **Keynote Presentation Mode (`#btn-present`, `Shift+P`)**: Full-screen HUD-free slide view auto-collecting frames or logical board zones with smooth camera glides (`←` / `→` / `Space` / `Esc`).
+- **Distribute Horizontally / Vertically (`distributeSelected`)**: Evenly spaces 3+ unlocked selected nodes with undo/redo & sync; wired into right-click context menu and Command Palette (`Ctrl+K`).
+- **Live Replay Speed Slider Bar (`0.25x`–`10x`, PR #23)**: Instant mid-playback speed adjustment scaling `Auto-Cam` & inter-step pacing (`click` resets `1x`, `dblclick` toggles `Instant`).
+- **Dynamic Custom AI Cursors & Bounded Lifecycle (PR #21–#22)**: Any AI agent creates, styles, moves & dismisses its own cursor (`agentId`, `role`, hex `color`, `label`, `active: false`) with LRU eviction, exact server-age TTL, and bounded tombstones (`cursor-presence.js`).
+- **Lossless Embedded-Scene SVG (`exporter.js`)**: `exportToSVG({ embedScene: true })` embeds strictly XML-escaped `<desc id="zeltra-scene">` (stripping unsafe image `src` URIs) + `extractSceneFromSVG()` re-import round-trip.
+- **Mermaid `sequenceDiagram` & Enhanced Excalidraw v2 Interop (`interop.js`)**: Full `sequenceDiagram` import/export round-trip alongside flowcharts, plus preserved `cylinder`, `sticky`, `frame`, `text`, and `opacity`.
+- **Readable Branded Cylinder Sublabels (`component-render.js`)**: 1–2 line wrapping with readable minimum font floor (`>= 9.5px`) and clean ellipsis truncation.
+- **CLI Power Commands & Rich Telemetry (`doctor.js`, `zeltra-mcp.js`, `bridge.js`)**: Added `zeltra-mcp --doctor [--json]`, `zeltra-mcp --export <out.svg|out.mmd|out.excalidraw|out.json>`, rich safe `GET /health` telemetry, and native **MCP `resources` + `prompts`** (keeping all 22 tools and HTTP `403` human-only gate intact).
+- **Fixed**: Windows Node v24 libuv exit crash (`0xC0000409`) in `--export`/`--doctor`, `doctor.js` `git.available` check, 4-layer edge label clipping & replay cursor motion (PR #20), and `Auto-Cam` replay zoom/follow (PR #19).
+- **Verified**: **`87/87`** unit & integration tests, **`10,000-node`** replay in **`1.00 ms`**, **`0`** console/CSP/HTTP errors, and Dark/Light Chrome CDP verification across `960×720` and `1440×900`.
+
 ## [0.4.1] — 2026-12-20
 
 ### Fixed — Multi-Window Sync, Smooth 60fps AI Cursors & Full Bug Sweep

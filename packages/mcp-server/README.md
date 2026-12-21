@@ -5,7 +5,7 @@
 <h1 align="center">zeltra-mcp</h1>
 
 <p align="center">
-  <strong>Zero-dependency MCP server &amp; live WebSocket whiteboard bridge (v5) for AI agents — v0.4.1.</strong><br/>
+  <strong>Zero-dependency MCP server &amp; live WebSocket whiteboard bridge (v5) for AI agents — v0.5.0.</strong><br/>
   Built from scratch around the lean <code>.zeltra.json</code> format — Visual Diffs, 60fps Live Multi-Agent Cursors, Circle-to-Edit, Project Plans &amp; Replay.
 </p>
 
@@ -51,10 +51,10 @@
 Serve the full **Zeltra** live whiteboard + WebSocket bridge with one command:
 
 ```bash
-npx -y zeltra-mcp@0.4.1 --serve
+npx -y zeltra-mcp@0.5.0 --serve
 ```
 
-Open **`http://127.0.0.1:4477`** in your browser. Zero API keys, zero setup, zero external dependencies. Also published as `@aztech-1729/zeltra-mcp@0.4.1` on GitHub Packages.
+Open **`http://127.0.0.1:4477`** in your browser. Zero API keys, zero setup, zero external dependencies. Also published as `@aztech-1729/zeltra-mcp@0.5.0` on GitHub Packages.
 
 ---
 
@@ -112,10 +112,10 @@ claude mcp add zeltra -- npx -y zeltra-mcp
 
 ---
 
-## Features Included in the Standalone Bundle (v0.4.1)
+## Features Included in the Standalone Bundle (v0.5.0)
 - Full **`.zeltra.json` v1.0** schema & validator (`vendor/schema`)
 - From-scratch **Canvas 2D engine** with editorial presentation cards, typed diagrams (clean single-numbered `sequence`, `erd`, `uml`, `bpmn`, `c4`), dark-mode obsidian DB cylinders (`adaptFillForDark`/`adaptStrokeForDark`), SVG `<clipPath>` rounded cards, rough hand-drawn styling, images, visual diffs, 3-way merge, Mermaid/Excalidraw interop, choreographies & replay (`vendor/engine`)
-- Full-screen **Zeltra Studio v0.4.1** (100% canvas-only, floating Chromium `--app` window — no separate HTML checklist page) with dark/light parity, responsive zero-overlap HUD (`760px–1440px`), **60fps smooth AI cursors** (rAF lerp, tapered fading trails, glow halos & pulse rings), **real-time multi-window sync** (`sync_request`, `liveCursors` replay, `#conflict-bar`, debounced `autoAcceptAI`, `no-store` caching), **right-click context menu**, **copy/cut/paste**, **images**, **15 drawing tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
+- Full-screen **Zeltra Studio v0.5.0** (100% canvas-only, floating Chromium `--app` window — no separate HTML checklist page) with dark/light parity, responsive zero-overlap HUD (`760px–1440px`), **60fps smooth AI cursors** (rAF lerp, tapered fading trails, glow halos & pulse rings), **real-time multi-window sync** (`sync_request`, `liveCursors` replay, `#conflict-bar`, debounced `autoAcceptAI`, `no-store` caching), **right-click context menu**, **copy/cut/paste**, **images**, **15 drawing tools**, **Properties Inspector**, **Undo/Redo**, **Command Palette (`Ctrl+K`)**, **Circle-to-Edit**, **PR Review Bar**, **Time-Travel Scrubber**, **WebM video export**, **2× PNG** & **SVG** (`vendor/web`)
 - Zero-dependency **stdio JSON-RPC 2.0 MCP server** + **RFC 6455 WebSocket bridge (v5)** + **Git-native CLI (`--git`)** (`bin/zeltra-mcp.js`) — verified with **73/73** unit & integration tests
 
 ---

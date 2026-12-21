@@ -3,9 +3,9 @@ name: zeltra
 description: Create live project checklists, report verified task progress, present workspace views, draw, review, and version-control architecture diagrams on a live local Zeltra whiteboard via MCP (zeltra-mcp). Use when the user asks to visualize a system, propose visual PR-style diagram diffs, respond to Circle-to-Edit spatial prompts, move live AI agent cursors, export diagrams (.zeltra.json, SVG, Mermaid, Excalidraw), or commit architecture snapshots to Git.
 ---
 
-# Zeltra v0.4.1 — Live Multi-Agent Whiteboard Skill
+# Zeltra v0.5.0 — Live Multi-Agent Whiteboard Skill
 
-Use this skill to collaborate with the user on **Zeltra v0.4.1**, an open-source (MIT), zero-dependency, offline-first whiteboard backed by the local `zeltra-mcp@0.4.1` server (`http://127.0.0.1:4477`, **bridge protocol v5**, **22 MCP tools**, **590,479 offline icons / 296 collections** compressed from `850.3 MB → 94.2 MB`).
+Use this skill to collaborate with the user on **Zeltra v0.5.0**, an open-source (MIT), zero-dependency, offline-first whiteboard backed by the local `zeltra-mcp@0.5.0` server (`http://127.0.0.1:4477`, **bridge protocol v5**, **22 MCP tools**, **590,479 offline icons / 296 collections** compressed from `850.3 MB → 94.2 MB`).
 
 ## Setup (No API Keys Required)
 
@@ -13,7 +13,7 @@ Requires **Node.js 20+**.
 
 1. Start the local whiteboard UI & loopback bridge:
    ```bash
-   npx -y zeltra-mcp@0.4.1 --serve
+   npx -y zeltra-mcp@0.5.0 --serve
    ```
 2. Register the MCP server in Claude Code, Codex, Cursor, Windsurf, or Gemini CLI:
    ```json
@@ -21,14 +21,14 @@ Requires **Node.js 20+**.
      "mcpServers": {
        "zeltra": {
          "command": "npx",
-         "args": ["-y", "zeltra-mcp@0.4.1"]
+         "args": ["-y", "zeltra-mcp@0.5.0"]
        }
      }
    }
    ```
    Or via Claude Code CLI:
    ```bash
-   claude mcp add zeltra -- npx -y zeltra-mcp@0.4.1
+   claude mcp add zeltra -- npx -y zeltra-mcp@0.5.0
    ```
 
 ## Available MCP Tools (22 Tools)
@@ -94,7 +94,7 @@ When the user asks to version-control or map a local repository:
 - Import/export **Mermaid** (`.mmd`, `.mermaid`), **Excalidraw v2** (`.excalidraw`), lossless **`.zeltra.json`**, **SVG**, **2× PNG**, and **WebM** replay video directly in the browser UI.
 - **Repository:** https://github.com/Aztech-1729/zeltra
 - **npm:** https://www.npmjs.com/package/zeltra-mcp
-- **GitHub Releases:** https://github.com/Aztech-1729/zeltra/releases (`zeltra-local-0.4.1.vsix`)
+- **GitHub Releases:** https://github.com/Aztech-1729/zeltra/releases (`zeltra-local-0.5.0.vsix`)
 - **Tests:** `73/73` unit & integration tests passing (`npm test`)
 - **License:** MIT
 
@@ -110,7 +110,7 @@ All eligible and compatible indexed collections are installed with the package. 
 
 ## Live canvas-only workflow (Floating Browser Window)
 
-Everything in Zeltra v0.4.1 — diagrams, project plans, task statuses, evidence, visual diffs, 60fps smooth AI cursors (with `liveCursors` replay), multi-window sync (`sync_request`, `#conflict-bar` with **Save Draft / Push Draft / Load Live Board**, `no-store` caching), dark-mode obsidian cylinders, SVG `<clipPath>` rounded cards, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page exists.
+Everything in Zeltra v0.5.0 — diagrams, project plans, task statuses, evidence, visual diffs, 60fps smooth AI cursors (with `liveCursors` replay), multi-window sync (`sync_request`, `#conflict-bar` with **Save Draft / Push Draft / Load Live Board**, `no-store` caching), dark-mode obsidian cylinders, SVG `<clipPath>` rounded cards, and replay — lives **directly on one infinite canvas** at `http://127.0.0.1:4477/`. No separate HTML checklist page exists.
 
 Ask an agent: **"Create a complete project plan in Zeltra, open the live canvas window on my screen, and mark each task done only after verifying its acceptance criteria."**
 

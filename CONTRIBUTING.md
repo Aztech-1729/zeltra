@@ -19,5 +19,5 @@ npm run pack:mcp # Dry-run standalone npm bundle for zeltra-mcp
 - Keep **zero runtime dependencies** across `schema`, `engine`, `components`, `web`, and `mcp-server`.
 - Preserve the human-only `resolve_diff` HTTP `403` gate and canvas-only architecture (no `/workspace.html`).
 - Validate any `.zeltra.json` changes in `packages/schema` and add matching regression tests.
-- Make sure `npm test` passes (73/73) and the MCP stdio handshake exposes all 22 tools and exits cleanly when stdin closes.
+- Make sure `npm test` passes (87/87) and the MCP stdio handshake exposes all 22 tools and exits cleanly when stdin closes.
 - Open a clear PR describing what changed and include screenshots for UI changes.
