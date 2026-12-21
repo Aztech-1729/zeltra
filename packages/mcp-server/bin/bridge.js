@@ -120,7 +120,7 @@ function defaultDiffStats(doc){
   return {added,modified,deleted,total:added+modified+deleted};
 }
 
-export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.5.0',workspaceView,launchWorkspace,humanTaskUpdate,countDiffStats=defaultDiffStats}){
+export function createBridge({port=4477,root,makeDocument,validate,runTool,stateFile,catalog,packJobs,version='0.5.1',workspaceView,launchWorkspace,humanTaskUpdate,countDiffStats=defaultDiffStats}){
   const token=crypto.randomBytes(32).toString('hex'), browserToken=crypto.randomBytes(32).toString('hex'), clients=new Set(), liveCursors=new Map();
   const startedAt=Date.now();
   let store,session,lastLaunch=0,cursorSeq=0,cursorTimer=null;
