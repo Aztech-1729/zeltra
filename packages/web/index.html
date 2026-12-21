@@ -458,7 +458,10 @@
     <button type="button" id="tl-play" class="btn btn-primary btn-icon" style="width:30px;height:30px;border-radius:8px;" aria-label="Play replay">▶</button>
     <input type="range" id="tl-scrubber" min="0" max="12" value="12" aria-label="Replay step scrubber" />
     <span id="tl-meta" class="timeline-meta">Step 12 / 12</span>
-    <button type="button" id="tl-speed" class="speed-btn" title="Playback speed">1x</button>
+    <div class="speed-control" title="Drag to adjust replay speed live (0.25x–10x)">
+      <input type="range" id="tl-speed-slider" class="speed-slider" min="0.25" max="10" step="0.25" value="1" aria-label="Replay speed" aria-valuetext="1x" />
+      <button type="button" id="tl-speed" class="speed-btn" title="Click to reset to 1x (double-click for Instant)">1x</button>
+    </div>
     <button type="button" id="tl-follow" class="speed-btn" aria-pressed="true" title="Auto-zoom &amp; follow camera during replay">Cam</button>
   </div>
 
