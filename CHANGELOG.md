@@ -2,6 +2,13 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.5.1] — 2026-12-22
+
+- Minimal, rewritten `README.md`, `packages/mcp-server/README.md`, `extensions/vscode/README.md`, `CONTRIBUTING.md`, and `skills/zeltra/SKILL.md` (PR #25).
+- Fixed `packages/mcp-server/README.md` GIF URLs to point to the current `-v041.gif` recordings and dropped stale `0.4.1` / `73/73` references.
+- Trimmed hype wording in `package.json` and `packages/web/index.html` (`Zeltra — Local Whiteboard`, `Agent Demos`).
+- Updated CI `test:public-npm` baseline from `0.4.1` to `0.5.0` (verified at `e253bd6`).
+
 ## [0.5.0] — 2026-12-21
 
 ### Added — Interactive Minimap, Smart Alignment Guides, Keynote Mode, Lossless SVG Scenes, Mermaid Sequence & Native MCP Resources/Prompts

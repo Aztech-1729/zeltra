@@ -28,10 +28,10 @@
 Requires Node.js >= 20.
 
 ```bash
-npx -y zeltra-mcp@0.5.0 --serve
+npx -y zeltra-mcp@0.5.1 --serve
 ```
 
-Open `http://127.0.0.1:4477`. A VS Code extension (`zeltra-local-0.5.0.vsix`) is on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest); see [extensions/vscode/README.md](extensions/vscode/README.md).
+Open `http://127.0.0.1:4477`. A VS Code extension (`zeltra-local-0.5.1.vsix`) is on [GitHub Releases](https://github.com/Aztech-1729/zeltra/releases/latest); see [extensions/vscode/README.md](extensions/vscode/README.md).
 
 ### From source
 
