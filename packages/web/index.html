@@ -4,16 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="Zeltra — Open-source Git + Live Multi-Agent Whiteboard built from scratch (.zeltra.json, Visual Diffs, Circle-to-Edit, Time-Travel Replay, Zero-Key MCP)." />
+  <meta name="description" content="Local open-source whiteboard for humans and AI agents. Review visual diffs, circle-to-edit, replay sessions, and connect over local MCP." />
   <script src="theme-init.js"></script>
-  <title>Zeltra — Git + Live Multi-Agent Whiteboard</title>
+  <title>Zeltra — Local Whiteboard</title>
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="stylesheet" href="styles.css" />
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <div id="viewport" class="show-grid" data-tool="select">
-    <canvas id="board" aria-label="Zeltra infinite multi-agent whiteboard"></canvas>
+    <canvas id="board" aria-label="Zeltra whiteboard canvas"></canvas>
   </div>
 
 
@@ -407,7 +407,7 @@
     <div class="drawer-body">
       <div class="tab-panel" data-panel="replay">
         <div style="display:grid;gap:6px;margin-bottom:4px;">
-          <span style="font-size:0.7rem;font-weight:700;color:var(--text-soft);text-transform:uppercase;letter-spacing:0.05em;">Live Multi-Agent Choreography</span>
+          <span style="font-size:0.7rem;font-weight:700;color:var(--text-soft);text-transform:uppercase;letter-spacing:0.05em;">Agent Demos</span>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">
             <button type="button" class="btn" data-choreo="microservices" style="height:28px;font-size:0.68rem;padding:0 4px;">Microservices</button>
             <button type="button" class="btn" data-choreo="ai-pipeline" style="height:28px;font-size:0.68rem;padding:0 4px;">AI Pipeline</button>
