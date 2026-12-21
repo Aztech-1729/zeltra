@@ -100,6 +100,7 @@ const tlScrubber = document.getElementById('tl-scrubber');
 const tlMeta = document.getElementById('tl-meta');
 const tlPlayBtn = document.getElementById('tl-play');
 const tlSpeedBtn = document.getElementById('tl-speed');
+const tlSpeedSlider = document.getElementById('tl-speed-slider');
 const tlFollowBtn = document.getElementById('tl-follow');
 const replayPlayDrawerBtn = document.getElementById('btn-replay-play');
 const sideDrawer = document.getElementById('side-drawer');
@@ -1486,6 +1487,22 @@ function syncReplayButtons() {
   tlPlayBtn.setAttribute('aria-label', state.playing ? 'Pause replay' : 'Play replay');
   if (replayPlayDrawerBtn) replayPlayDrawerBtn.textContent = state.playing ? 'Pause Replay' : 'Play Live Replay';
 }
+function formatReplaySpeed(v) {
+  if (v === 0) return 'Instant';
+  const rounded = Math.round(v * 100) / 100;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toString()}x`;
+}
+function setReplaySpeed(next) {
+  const num = Number(next);
+  const clamped = num === 0 ? 0 : Math.max(0.25, Math.min(10, Number.isFinite(num) ? Math.round(num * 4) / 4 : 1));
+  state.speed = clamped;
+  const label = formatReplaySpeed(clamped);
+  tlSpeedBtn.textContent = label;
+  if (tlSpeedSlider) {
+    if (clamped > 0) tlSpeedSlider.value = String(clamped);
+    tlSpeedSlider.setAttribute('aria-valuetext', label);
+  }
+}
 function startReplay() {
   if (!state.doc.history.length) return;
   stopReplay();
@@ -1502,7 +1519,6 @@ function startReplay() {
   const replayCursorPos = new Map();
   replayAgents.clear();
   for (const [id,agent] of historicalCursorsAt(stepIdx)) replayAgents.set(id,agent);
-  const stepDuration = state.speed === 3 ? 300 : 720;
 
   function resolveStepTargetPoint(entry, previewDoc) {
     const nodes = previewDoc?.nodes || [];
@@ -1557,12 +1573,20 @@ function startReplay() {
     const activePath = ag ? ensureCursorPath(entry, previewDoc, ag.id) : null;
     const startTime = performance.now();
     let lastFrame = startTime;
+    let progress = 0;
     const stepCamBase = getReplayStepCamera(entry, previewDoc);
     function frame(now) {
       if (!state.playing) return;
+      if (state.speed === 0) {
+        stopReplay(); state.replayStep = null; updateUI(); fitBoard();
+        toast('Replay complete — back to Live!'); return;
+      }
       const dt = Math.min(80, Math.max(8, now - lastFrame));
       lastFrame = now;
-      const p = Math.min(1, (now - startTime) / stepDuration);
+      const liveSpeed = Math.max(0.25, state.speed || 1);
+      // Accumulate progress using live slider speed so dragging speeds up or slows down immediately mid-step
+      progress = Math.min(1, progress + dt / (720 / liveSpeed));
+      const p = progress;
       let cursorPt = null;
       if (ag && activePath?.length) {
         cursorPt = interpolateCursor(activePath, p);
@@ -1577,13 +1601,18 @@ function startReplay() {
       }
       if (state.followCamera) {
         const target = cursorPt ? getReplayStepCamera(entry, previewDoc, cursorPt) : stepCamBase;
-        // Exponential frame-rate independent camera follow (smooth zoom in/out + pan)
-        const alpha = 1 - Math.exp(-(state.speed === 3 ? 9.5 : 5.2) * (dt / 1000));
+        // Scale camera responsiveness smoothly with live playback speed
+        const camRate = Math.min(18, Math.max(2.8, 4.8 * Math.pow(liveSpeed, 0.55)));
+        const alpha = 1 - Math.exp(-camRate * (dt / 1000));
         lerpCamera(target, alpha);
       }
       requestRender();
       if (p < 1) replayTimer = requestAnimationFrame(frame);
-      else { stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender(); replayStepTimer = setTimeout(playStep, state.speed === 3 ? 45 : 140); }
+      else {
+        stepIdx++; state.replayStep = stepIdx; updateUI(); requestRender();
+        const pauseMs = Math.max(12, Math.round(140 / liveSpeed));
+        replayStepTimer = setTimeout(playStep, pauseMs);
+      }
     }
     replayTimer = requestAnimationFrame(frame);
   }
@@ -1614,9 +1643,13 @@ tlScrubber.addEventListener('input', () => {
   }
   requestRender();
 });
-tlSpeedBtn.addEventListener('click', () => {
-  state.speed = state.speed === 1 ? 3 : state.speed === 3 ? 0 : 1;
-  tlSpeedBtn.textContent = state.speed === 0 ? 'Instant' : `${state.speed}x`;
+tlSpeedSlider?.addEventListener('input', () => setReplaySpeed(tlSpeedSlider.value));
+tlSpeedBtn.addEventListener('click', () => setReplaySpeed(1));
+tlSpeedBtn.addEventListener('dblclick', () => {
+  setReplaySpeed(state.speed === 0 ? 1 : 0);
+  if (state.speed === 0 && state.playing) {
+    stopReplay(); state.replayStep = null; updateUI(); fitBoard();
+  }
 });
 tlFollowBtn?.addEventListener('click', () => {
   setFollowCamera(!state.followCamera);
@@ -1661,7 +1694,7 @@ function exportReplayVideo() {
   toast('Recording live replay…');
   recorder.start();
   state.replayStep = 0; startReplay();
-  const estMs = Math.min(14000, Math.max(2500, state.doc.history.length * (state.speed === 3 ? 340 : 880)));
+  const estMs = Math.min(14000, Math.max(2500, state.doc.history.length * (860 / Math.max(0.25, state.speed || 1))));
   setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, estMs);
 }
 
@@ -2674,7 +2707,7 @@ function runChoreography(name = 'microservices') {
   state.camera = { x: b.x + b.w / 2 - (-(rightPad - 40) / 2) / zoom, y: b.y + b.h / 2 - 10 / zoom, zoom };
   document.getElementById('zoom-val').textContent = `${Math.round(zoom * 100)}%`;
 
-  const speedFactor = state.speed === 0 ? 100 : state.speed === 3 ? 2.4 : 1;
+  const speedFactor = state.speed === 0 ? 100 : Math.max(0.25, state.speed || 1);
   const completed = new Set();
   const t0 = performance.now();
   const endT = Math.max(...choreo.events.map((ev) => ev.t + 680));

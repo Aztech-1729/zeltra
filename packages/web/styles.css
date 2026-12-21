@@ -653,24 +653,39 @@ html, body {
   z-index: 30;
   display: flex; align-items: center; gap: 10px;
   padding: 6px 12px;
-  width: min(500px, calc(100vw - 590px));
+  width: min(590px, calc(100vw - 590px));
 }
-.timeline-bar input[type="range"] {
+.timeline-bar #tl-scrubber {
   flex: 1;
-  min-width: 80px;
+  min-width: 72px;
   cursor: pointer;
 }
 .timeline-meta {
   font-size: 0.75rem; font-weight: 600; color: var(--text-muted);
   white-space: nowrap;
 }
+.speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.speed-slider {
+  width: 68px;
+  min-width: 52px;
+  flex: 0 0 auto;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 .speed-btn {
-  height: 26px; padding: 0 8px;
+  height: 26px; min-width: 40px; padding: 0 7px;
   border-radius: 7px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2); color: var(--text);
   font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 /* Bottom Right */
@@ -1033,7 +1048,8 @@ dialog[open]::backdrop { opacity: 1; }
   .brand-btn { padding: 4px 8px 4px 5px; gap: 6px; }
   .brand-name { font-size: 0.86rem; }
   .version-pill { font-size: 0.58rem; padding: 2px 5px; }
-  .timeline-bar { width: min(460px, calc(100vw - 440px)); }
+  .timeline-bar { width: min(540px, calc(100vw - 440px)); }
+  .speed-slider { width: 56px; }
 }
 
 @media (max-width: 1120px) {
