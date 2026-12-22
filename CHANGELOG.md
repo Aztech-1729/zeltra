@@ -2,6 +2,12 @@
 
 All notable changes to **Zeltra** are documented in this file.
 
+## [0.5.2] — 2026-12-22
+
+- Fixed `zeltra://plans/current` MCP resource throwing `Cannot read properties of undefined (reading 'flatMap')` when a board has active project plans (`zeltra-mcp.js` now loads full plan details via `workflowMod.projectPlans(doc, p.id)` before rendering Markdown).
+- Added a regression test reading `zeltra://plans/current` on a board with a proposed plan (`packages/mcp-server/test.js`).
+- Updated `skills/zeltra/SKILL.md` with custom `move_agent_cursor` parameters (`agentId`, `role`, hex `color`, `label`, `active:false`), Windows `npx.cmd` note, and `zeltra-mcp@latest` setup.
+
 ## [0.5.1] — 2026-12-22
 
 - Minimal, rewritten `README.md`, `packages/mcp-server/README.md`, `extensions/vscode/README.md`, `CONTRIBUTING.md`, and `skills/zeltra/SKILL.md` (PR #25).

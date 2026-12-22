@@ -326,6 +326,8 @@ test('MCP resources, prompts, 22 tools, --doctor, and --export work cleanly',()=
       {jsonrpc:'2.0',id:10,method:'prompts/get',params:{name:'architecture-review',arguments:{}}},
       {jsonrpc:'2.0',id:11,method:'prompts/get',params:{name:'security-audit',arguments:{scope:'bridge'}}},
       {jsonrpc:'2.0',id:12,method:'prompts/get',params:{name:'unknown-prompt'}},
+      {jsonrpc:'2.0',id:13,method:'tools/call',params:{name:'propose_project_plan',arguments:{planId:'smoke-plan',title:'Smoke Plan',phases:[{id:'p1',title:'Phase One',tasks:[{id:'t1',title:'Verify plans resource',acceptance:'Markdown renders cleanly'}]}]}}},
+      {jsonrpc:'2.0',id:14,method:'resources/read',params:{uri:'zeltra://plans/current'}},
     ];
     const mcp=spawnSync(process.execPath,[cli],{env,input:reqs.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8',timeout:20000,windowsHide:true});
     assert.equal(mcp.status,0,mcp.stderr);
@@ -344,6 +346,12 @@ test('MCP resources, prompts, 22 tools, --doctor, and --export work cleanly',()=
     assert.match(byId.get(10).result.messages[0].content.text,/propose_diagram_diff/);
     assert.match(byId.get(11).result.messages[0].content.text,/resolve_diff/);
     assert.equal(byId.get(12).error.code,-32602);
+    assert.equal(byId.get(13).result.isError,undefined,JSON.stringify(byId.get(13).result));
+    const planMd=byId.get(14).result.contents[0].text;
+    assert.equal(byId.get(14).result.contents[0].mimeType,'text/markdown');
+    assert.match(planMd,/# Smoke Plan/);
+    assert.match(planMd,/## Phase One/);
+    assert.match(planMd,/Verify plans resource/);
 
     // --doctor --json (read-only)
     const docRun=spawnSync(process.execPath,[cli,'--doctor','--json'],{env,encoding:'utf8',timeout:15000,windowsHide:true});

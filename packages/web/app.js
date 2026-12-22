@@ -3160,7 +3160,7 @@ document.querySelectorAll('[data-choreo]').forEach((btn) => btn.addEventListener
 
 // Public Browser Agent API (`window.ZeltraAI`) — preserves PR #2 human-review separation!
 window.ZeltraAI = {
-  version: '0.5.1',
+  version: '0.5.2',
   getBoard: () => structuredClone(state.doc),
   getLiveCursors: () => { presence.prune(); return Array.from(cursorAnim,([agentId,c])=>({agentId,x:c.targetX,y:c.targetY,role:c.role||agentRoleFor(agentId),color:c.color||agentColorFor(agentId),label:c.label||'',trailLength:c.trail.length})); },
   setBoard: (doc) => { const r = validateDocument(doc); if (!r.ok) throw new Error(r.errors.join(' ')); state.doc = r.document; state.selectedIds.clear(); state.selectedEdgeId = null; state.replayStep = null; hideReviewCard(); save(); updateUI(); fitBoard(); },
