@@ -433,7 +433,7 @@ if (SERVE_MODE) {
             reply(id,{contents:[{uri,mimeType:'image/svg+xml',text:exportToSVG(doc,{isDark:true,showDiff:false})}]});
           }else{
             const doc=JSON.parse(raw),plans=workflowMod.projectPlans(doc);
-            const md=plans.length?plans.map(p=>workflowMod.projectPlanMarkdown(p)).join('\n\n---\n\n'):'# Project Plans\n\nNo project plans on the current board yet.\n';
+            const md=plans.length?plans.map(p=>workflowMod.projectPlanMarkdown(workflowMod.projectPlans(doc,p.id))).join('\n\n---\n\n'):'# Project Plans\n\nNo project plans on the current board yet.\n';
             reply(id,{contents:[{uri,mimeType:'text/markdown',text:md}]});
           }
         }

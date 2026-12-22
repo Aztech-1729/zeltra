@@ -35,10 +35,10 @@
 ## Quick Start
 
 ```bash
-npx -y zeltra-mcp@0.5.1 --serve
+npx -y zeltra-mcp@0.5.2 --serve
 ```
 
-Open `http://127.0.0.1:4477`. No API keys or external services required. Also published as `@aztech-1729/zeltra-mcp@0.5.1` on GitHub Packages.
+Open `http://127.0.0.1:4477`. No API keys or external services required. Also published as `@aztech-1729/zeltra-mcp@0.5.2` on GitHub Packages.
 
 ## MCP Setup
 
@@ -49,7 +49,7 @@ Add to Claude Desktop, Cursor, Windsurf, or any stdio MCP client config:
   "mcpServers": {
     "zeltra": {
       "command": "npx",
-      "args": ["-y", "zeltra-mcp@0.5.1"]
+      "args": ["-y", "zeltra-mcp@0.5.2"]
     }
   }
 }
@@ -58,7 +58,7 @@ Add to Claude Desktop, Cursor, Windsurf, or any stdio MCP client config:
 Claude Code CLI:
 
 ```bash
-claude mcp add zeltra -- npx -y zeltra-mcp@0.5.1
+claude mcp add zeltra -- npx -y zeltra-mcp@0.5.2
 ```
 
 ## MCP Tools (22)

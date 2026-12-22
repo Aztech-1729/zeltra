@@ -5,7 +5,7 @@ description: Create live project plans, report verified task progress, present w
 
 # Zeltra Skill
 
-Collaborate with the user on a local Zeltra whiteboard backed by `zeltra-mcp@0.5.1` (`http://127.0.0.1:4477`, bridge protocol v5, 22 MCP tools, 3 resources, 3 prompts, 590,479 bundled offline icons across 296 collections).
+Collaborate with the user on a local Zeltra whiteboard backed by `zeltra-mcp@0.5.2` (`http://127.0.0.1:4477`, bridge protocol v5, 22 MCP tools, 3 resources, 3 prompts, 590,479 bundled offline icons across 296 collections).
 
 ## Setup
 
@@ -13,22 +13,23 @@ Requires **Node.js 20+**. No API keys required.
 
 1. Start the local UI and loopback bridge:
    ```bash
-   npx -y zeltra-mcp@0.5.1 --serve
+   npx -y zeltra-mcp@0.5.2 --serve
    ```
-2. Register the MCP server (Claude Desktop, Cursor, Windsurf, Gemini CLI, Codex):
+2. Register the MCP server (Claude Desktop, Cursor, Windsurf, Gemini CLI, Codex, Antigravity):
    ```json
    {
      "mcpServers": {
        "zeltra": {
          "command": "npx",
-         "args": ["-y", "zeltra-mcp@0.5.1"]
+         "args": ["-y", "zeltra-mcp@latest"]
        }
      }
    }
    ```
+   *(On Windows, use `"command": "npx.cmd"` if your MCP host does not resolve `npx`.)*
    Or via Claude Code CLI:
    ```bash
-   claude mcp add zeltra -- npx -y zeltra-mcp@0.5.1
+   claude mcp add zeltra -- npx -y zeltra-mcp@latest
    ```
 
 ## MCP Tools (22)
@@ -38,7 +39,7 @@ Requires **Node.js 20+**. No API keys required.
 | `get_board` | Read the full `.zeltra.json` document (`nodes`, `edges`, `agents`, `spatialPrompts`, `history`). |
 | `get_circled_context` | Retrieve pending Circle-to-Edit lasso prompts and enclosed target node IDs. |
 | `propose_diagram_diff` | Propose adding, editing, or deleting nodes/edges (including `editEdges`/`deleteEdgeIds`) as visual diffs (`+ ADDED`, `~ MODIFIED`, `− REMOVED`) with a clear `reason` and optional `diffGroupId`. |
-| `move_agent_cursor` | Stream named agent cursor positions (`agt_planner`, `agt_arch`, `agt_reviewer`) over the local WebSocket bridge (with `liveCursors` replay). |
+| `move_agent_cursor` | Create, style, move, or dismiss a live cursor (`agentId`, `x`, `y`, optional `role`, hex `color`, `label`, `active:false`). |
 | `resolve_diff` | Status check only — human review is required in the browser UI (returns HTTP `403` for agents). |
 | `export_board` | Export the current board as `.zeltra.json` or SVG (`theme`, `showDiff`). |
 | `search_components` | Search 590,479 native compressed components by name, category, or pack. |
@@ -60,7 +61,7 @@ Requires **Node.js 20+**. No API keys required.
 
 ## Resources & Prompts
 
-- **Resources (3):** `zeltra://board/current` (`application/json`), `zeltra://board/svg` (`image/svg+xml`, dark theme), `zeltra://plans/current` (`text/markdown`).
+- **Resources (3):** `zeltra://board/current` (`application/json`), `zeltra://board/svg` (`image/svg+xml`, dark theme), `zeltra://plans/current` (`text/markdown`, full phase/task checklists).
 - **Prompts (3):** `explain-repo` (`focus`), `architecture-review` (`area`), `security-audit` (`scope`).
 
 ## Core Workflows
@@ -120,15 +121,15 @@ Everything in Zeltra (diagrams, project plans, task status, evidence, diffs, cur
 ## Local CLI Commands
 
 Run from the local terminal when requested:
-- `npx -y zeltra-mcp@0.5.1 --doctor [--json]` — read-only environment and bridge diagnostics
-- `npx -y zeltra-mcp@0.5.1 --export <out.svg|out.mmd|out.excalidraw|out.json> [--theme dark|light] [--input <board.json>] [--show-diff]` — export board artifacts
-- `npx -y zeltra-mcp@0.5.1 --git save` — write `.zeltra/board.zeltra.json`
-- `npx -y zeltra-mcp@0.5.1 --git commit "Update architecture"` — snapshot and commit only the board file
-- `npx -y zeltra-mcp@0.5.1 --git branches` / `--git branch <name>` — manage diagram branches
-- `npx -y zeltra-mcp@0.5.1 --git read` — print the checked-out snapshot
-- `npx -y zeltra-mcp@0.5.1 --git architecture > architecture.zeltra.json` — generate a starter map from tracked files and relative JS/TS imports
-- `npx -y zeltra-mcp@0.5.1 --git sync-architecture` — propose an incremental repo-map update (opt-in local CLI; maps tracked path groups and relative JS/TS imports, not full static analysis)
-- `npx -y zeltra-mcp@0.5.1 --git watch-architecture 10` — poll every 10 seconds until interrupted
+- `npx -y zeltra-mcp@0.5.2 --doctor [--json]` — read-only environment and bridge diagnostics
+- `npx -y zeltra-mcp@0.5.2 --export <out.svg|out.mmd|out.excalidraw|out.json> [--theme dark|light] [--input <board.json>] [--show-diff]` — export board artifacts
+- `npx -y zeltra-mcp@0.5.2 --git save` — write `.zeltra/board.zeltra.json`
+- `npx -y zeltra-mcp@0.5.2 --git commit "Update architecture"` — snapshot and commit only the board file
+- `npx -y zeltra-mcp@0.5.2 --git branches` / `--git branch <name>` — manage diagram branches
+- `npx -y zeltra-mcp@0.5.2 --git read` — print the checked-out snapshot
+- `npx -y zeltra-mcp@0.5.2 --git architecture > architecture.zeltra.json` — generate a starter map from tracked files and relative JS/TS imports
+- `npx -y zeltra-mcp@0.5.2 --git sync-architecture` — propose an incremental repo-map update (opt-in local CLI; maps tracked path groups and relative JS/TS imports, not full static analysis)
+- `npx -y zeltra-mcp@0.5.2 --git watch-architecture 10` — poll every 10 seconds until interrupted
 
 ## Interchange, Benchmarks & Links
 - Browser UI supports import/export for Mermaid (`.mmd`, `.mermaid`, including `sequenceDiagram`), Excalidraw v2 (`.excalidraw`), `.zeltra.json`, SVG (with embedded scene), 2× PNG, and WebM replay.
